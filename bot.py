@@ -960,6 +960,9 @@ async def init_db(app: Application):
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pet_stats TEXT NOT NULL DEFAULT '{}'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pet_t_guard DOUBLE PRECISION NOT NULL DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pet_talk TEXT NOT NULL DEFAULT '{}'")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS caravan TEXT NOT NULL DEFAULT '{}'")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS materials TEXT NOT NULL DEFAULT '{}'")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS mine_job TEXT NOT NULL DEFAULT '{}'")
         if not await c.fetchval("SELECT 1 FROM bot_settings WHERE key = 'msg_total_seed_v1'"):   # یک‌بار: پیام‌های قبلیِ ثبت‌شده‌ی گروه‌ها شمرده میشه
             await c.execute("UPDATE users u SET msg_total = COALESCE((SELECT count(*) FROM group_msgs g WHERE g.user_id = u.user_id), 0)")
             await c.execute("INSERT INTO bot_settings (key, value) VALUES ('msg_total_seed_v1', '1') ON CONFLICT (key) DO NOTHING")
@@ -13611,6 +13614,428 @@ async def setprice_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await msg.reply_text(f"قیمت {EX_ASSETS[code]['name']} شد {price:,} تومن.")
 
 
+# ───────────────────── کاروانسرا: کاروان · معدن · انبار ─────────────────────
+# «جینگو کاروانسرا» / «کاروانسرا» → پنل اصلی با سه دکمه: کاروان، معدن، انبار
+# کاروان: هر ۱۴ دقیقه و ۳۰ ثانیه (بعد از اینکه شترهای قبلی رفتن) یه کاروانِ ۳ شتری میاد؛
+#         هر شتر شانسی یکی از این‌ها رو میاره: میخ، کمچه، تیشه‌ی معدن، آجر، یا ۱۰۰ هزار تومن.
+#         تا بهشون از غذاهای بازِ فست‌فودی/کافه‌ت ندی نمیرن (هر شتر یه واحد غذا می‌خواد).
+# معدن: با تیشه، خاک‌رس → فیروزه → نقره → طلا → الماس استخراج میشه (هر مرحله با تولید ۲۰ تا از قبلی باز میشه).
+# انبار: میخ/کمچه/آجر توش جا میگیرن (ظرفیت اول ۵ تا)؛ با میخ+کمچه+آجر ارتقا پیدا می‌کنه.
+CV_HOME_WORDS = {"کاروانسرا", "جینگوکاروانسرا"}
+CV_CARAVAN_WORDS = {"کاروان", "جینگوکاروان"}
+CV_MINE_WORDS = {"معدن", "جینگومعدن"}
+CV_STORE_WORDS = {"انبار", "جینگوانبار"}
+CV_CYCLE = 14 * 60 + 30          # فاصله‌ی اومدن کاروان بعدی
+CV_CAMELS = 3
+CV_TITLE_EID = "5080382987552424976"   # همون آیکن تیتر صرافی؛ اگه آیدی جدا داری بگو عوضش کنم
+CV_CE = f'<tg-emoji emoji-id="{CV_TITLE_EID}">🐫</tg-emoji>'
+# آیتم‌هایی که شترها شانسی میارن: کلید → (اسم، ایموجی پرمیوم، ایموجی جایگزین)
+CV_DROPS = {
+    "nail":    ("میخ",   "6013538468674310181", "📌"),
+    "trowel":  ("کمچه",  "5890705268135867509", "🛠"),
+    "pickaxe": ("تیشه معدن", "5888103026999829653", "⛏"),
+    "brick":   ("آجر",   "5888190898977851165", "🧱"),
+    "cash":    ("پول",   None, "💰"),
+}
+CV_CASH_AMOUNT = 100_000
+# انبار: ظرفیت و ارتقا (میخ/کمچه/آجر جا می‌گیرن؛ تیشه و پول جا نمی‌گیرن)
+WH_CAP_START = 5
+WH_CAP_STEP = 5
+WH_UPGRADE_COST = lambda lvl: {"nail": 3 + lvl, "trowel": 2 + lvl, "brick": 2 + lvl}   # lvl: از ۰ شروع
+WH_MATS = ("nail", "trowel", "brick")
+# معدن: کلید → (اسم، ایموجی پرمیوم، ایموجی جایگزین، تیشه‌ی لازم، ثانیه‌ی استخراج، (منبع قبلی، تعداد لازم برای باز شدن) یا None)
+MINE_TIERS = {
+    "clay":     ("خاک رس", "5391179937921117661", "🟤", 2, 15 * 60,            None),
+    "turquoise": ("فیروزه", "5983194617934254882", "🔷", 3, 30 * 60,  ("clay", 20)),
+    "silver":   ("نقره",   "5251339423420798749", "⚪", 4, 45 * 60,  ("turquoise", 20)),
+    "gold":     ("طلا",    "5237861214750526878", "🟡", 4, 60 * 60,  ("silver", 20)),
+    "diamond":  ("الماس",  "5328287967301624438", "💎", 5, 80 * 60,  ("gold", 20)),
+}
+MINE_ORDER = ["clay", "turquoise", "silver", "gold", "diamond"]
+
+
+def _cv_ce(key: str) -> str:
+    name, eid, fb = CV_DROPS[key]
+    return f'<tg-emoji emoji-id="{eid}">{fb}</tg-emoji>' if eid else fb
+
+
+def _mn_ce(key: str) -> str:
+    _n, eid, fb, *_ = MINE_TIERS[key]
+    return f'<tg-emoji emoji-id="{eid}">{fb}</tg-emoji>'
+
+
+def _cv_parse(row) -> dict:
+    try:
+        d = json.loads(row["caravan"] or "{}")
+        d = d if isinstance(d, dict) else {}
+    except Exception:
+        d = {}
+    camels = [c for c in d.get("camels", []) if isinstance(c, dict) and c.get("item") in CV_DROPS][:CV_CAMELS]
+    return {"camels": camels, "next": float(d.get("next", 0) or 0)}
+
+
+def _mt_parse(row) -> dict:
+    try:
+        d = json.loads(row["materials"] or "{}")
+        d = d if isinstance(d, dict) else {}
+    except Exception:
+        d = {}
+    out = {k: max(0, int(d.get(k, 0) or 0)) for k in ("nail", "trowel", "brick", "pickaxe")}
+    out["wh_lvl"] = max(0, int(d.get("wh_lvl", 0) or 0))
+    minerals = d.get("minerals") if isinstance(d.get("minerals"), dict) else {}
+    out["minerals"] = {k: max(0, int(minerals.get(k, 0) or 0)) for k in MINE_ORDER}
+    produced = d.get("produced") if isinstance(d.get("produced"), dict) else {}
+    out["produced"] = {k: max(0, int(produced.get(k, 0) or 0)) for k in MINE_ORDER}
+    return out
+
+
+def _wh_cap(mt: dict) -> int:
+    return WH_CAP_START + WH_CAP_STEP * mt["wh_lvl"]
+
+
+def _wh_used(mt: dict) -> int:
+    return sum(mt[k] for k in WH_MATS)
+
+
+def _mn_parse(row) -> dict:
+    try:
+        d = json.loads(row["mine_job"] or "{}")
+        d = d if isinstance(d, dict) else {}
+    except Exception:
+        d = {}
+    job = d.get("job") if isinstance(d.get("job"), dict) else None
+    if job and job.get("tier") not in MINE_TIERS:
+        job = None
+    return {"job": job}
+
+
+def _mn_unlocked(mt: dict) -> list:
+    out = []
+    for k in MINE_ORDER:
+        prev = MINE_TIERS[k][5]
+        if prev is None or mt["produced"].get(prev[0], 0) >= prev[1]:
+            out.append(k)
+        else:
+            break
+    return out
+
+
+async def _cv_available_food(uid: int):
+    """لیست غذا/نوشیدنی‌هایی که کاربر تو فست‌فودیش موجودی داره (برای اطعام کاروان) → [(key, name, ce, qty, kind)]."""
+    row = await pool.fetchrow("SELECT d FROM fastfood WHERE user_id=$1", uid)
+    if not row:
+        return []
+    d = _ff_parse(row["d"])
+    unlocked = set(_ff_unlocked(d))
+    out = []
+    for k, qty in d.get("stock", {}).items():
+        qty = int(qty or 0)
+        if qty <= 0:
+            continue
+        if k in FF_FOODS and k in unlocked:
+            out.append((k, FF_FOODS[k][0], _ffce(k), qty, "food"))
+        elif k in FF_FRIDGE:
+            out.append((k, FF_FRIDGE[k][0], _ffce(k), qty, "fridge"))
+    return out
+
+
+async def _cv_feed(uid: int, food_key: str):
+    """یه واحد غذا به اولین شترِ گرسنه می‌دی → (status, info). status: ok | nofood | nocamel | full"""
+    async with pool.acquire() as c:
+        async with c.transaction():
+            u = await c.fetchrow("SELECT caravan, materials FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            cv = _cv_parse(u)
+            idx = next((i for i, cm in enumerate(cv["camels"]) if not cm.get("fed")), None)
+            if idx is None:
+                return "nocamel", None
+            ff = await c.fetchrow("SELECT d FROM fastfood WHERE user_id=$1 FOR UPDATE", uid)
+            d = _ff_parse(ff["d"]) if ff else _ff_new()
+            have = int(d.get("stock", {}).get(food_key, 0))
+            if have <= 0 or (food_key in FF_FOODS and food_key not in _ff_unlocked(d)):
+                return "nofood", None
+            d["stock"][food_key] = have - 1
+            await c.execute("INSERT INTO fastfood(user_id, d, created) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET d=$2",
+                            uid, json.dumps(d, ensure_ascii=False), time.time())
+            item = cv["camels"][idx]["item"]
+            cv["camels"][idx]["fed"] = True
+            wasted = False
+            mt = _mt_parse(u)
+            if item == "cash":
+                await c.execute("UPDATE users SET balance = balance + $1 WHERE user_id=$2", CV_CASH_AMOUNT, uid)
+            elif item == "pickaxe":
+                mt["pickaxe"] += 1
+            else:
+                if _wh_used(mt) >= _wh_cap(mt):
+                    wasted = True
+                else:
+                    mt[item] += 1
+            left = [cm for cm in cv["camels"] if not cm.get("fed")]
+            if not left:
+                cv["camels"] = []
+                cv["next"] = time.time() + CV_CYCLE
+            await c.execute("UPDATE users SET caravan=$1, materials=$2 WHERE user_id=$3",
+                            json.dumps(cv, ensure_ascii=False),
+                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False), uid)
+            return "ok", {"item": item, "wasted": wasted, "left": len(left), "done": not left}
+
+
+async def _cv_state(uid: int):
+    """اگه موعدش رسیده و شترها همه رفتن، یه کاروان تازه می‌سازه؛ وگرنه وضعیت فعلی رو برمی‌گردونه."""
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT caravan FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            cv = _cv_parse(row)
+            if not cv["camels"] and time.time() >= (cv["next"] or 0):
+                cv["camels"] = [{"item": random.choice(list(CV_DROPS)), "fed": False} for _ in range(CV_CAMELS)]
+                cv["next"] = 0
+                await c.execute("UPDATE users SET caravan=$1 WHERE user_id=$2", json.dumps(cv, ensure_ascii=False), uid)
+    return cv
+
+
+async def _cv_view(uid: int, note: str = ""):
+    cv = await _cv_state(uid)
+    lines = [f"{CV_CE} کاروانسرا · کاروان", ""]
+    if cv["camels"]:
+        lines.append("کاروان رسیده! تا بهشون غذا ندی شترها نمی‌رن:")
+        for i, cm in enumerate(cv["camels"], 1):
+            mark = "✅" if cm.get("fed") else "🐫"
+            lines.append(f"{mark} شتر {i}: {_cv_ce(cm['item'])} {CV_DROPS[cm['item']][0]}" + (" (تحویل گرفتی)" if cm.get("fed") else ""))
+        foods = await _cv_available_food(uid)
+        if not any(not cm.get("fed") for cm in cv["camels"]):
+            pass
+        elif not foods:
+            lines += ["", "غذایی تو فست‌فودیت نداری؛ یه چیزی بپز یا تو یخچالت داشته باش تا بتونی بهشون بدی."]
+        else:
+            lines += ["", "یکی از این غذاها رو بهشون بده:"]
+    else:
+        left = max(0, int(cv["next"] - time.time()))
+        lines.append(f"کاروان بعدی تا {_duration_fa(left)} دیگه می‌رسه." if left else "کاروان داره می‌رسه؛ یه لحظه دیگه دوباره نگاه کن.")
+    text = B("\n".join(lines))
+    if note:
+        text = B(note) + "\n\n" + text
+    rows = []
+    if cv["camels"] and any(not cm.get("fed") for cm in cv["camels"]):
+        foods = await _cv_available_food(uid)
+        row = []
+        for k, name, cce, qty, _kind in foods[:8]:
+            row.append(btn(f"{name} ({qty})", "success", callback_data=f"cv:f:{uid}:{k}"))
+            if len(row) == 2:
+                rows.append(row); row = []
+        if row:
+            rows.append(row)
+    rows.append([btn("معدن", icon=_mn_icon_id(), callback_data=f"cv:m:{uid}"), btn("انبار", icon=CV_TITLE_EID, callback_data=f"cv:w:{uid}")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+def _mn_icon_id():
+    return MINE_TIERS["diamond"][1]
+
+
+async def _wh_view(uid: int, note: str = ""):
+    row = await get_user(uid)
+    mt = _mt_parse(row)
+    cap, used = _wh_cap(mt), _wh_used(mt)
+    lines = [f"{CV_CE} انبار · {used}/{cap} جا پر شده", ""]
+    for k in WH_MATS:
+        lines.append(f"{_cv_ce(k)} {CV_DROPS[k][0]}: {mt[k]}")
+    lines.append(f"{_cv_ce('pickaxe')} {CV_DROPS['pickaxe'][0]}: {mt['pickaxe']} (جدا از ظرفیت انبار)")
+    cost = WH_UPGRADE_COST(mt["wh_lvl"])
+    have_cost = all(mt[k] >= v for k, v in cost.items())
+    cost_txt = " + ".join(f"{v} {_cv_ce(k)}" for k, v in cost.items())
+    lines += ["", f"ارتقای بعدی (+{WH_CAP_STEP} جا): {cost_txt}"]
+    text = B("\n".join(lines))
+    if note:
+        text = B(note) + "\n\n" + text
+    kb = InlineKeyboardMarkup([
+        [btn(f"ارتقا بده (+{WH_CAP_STEP})", "success" if have_cost else None, callback_data=f"cv:wu:{uid}")],
+        [btn("بازگشت", callback_data=f"cv:cv:{uid}")],
+    ])
+    return text, kb
+
+
+async def _wh_upgrade(uid: int):
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT materials FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            mt = _mt_parse(row)
+            cost = WH_UPGRADE_COST(mt["wh_lvl"])
+            if any(mt[k] < v for k, v in cost.items()):
+                return "poor", cost
+            for k, v in cost.items():
+                mt[k] -= v
+            mt["wh_lvl"] += 1
+            await c.execute("UPDATE users SET materials=$1 WHERE user_id=$2",
+                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False), uid)
+            return "ok", _wh_cap(mt)
+
+
+async def _mn_view(uid: int, note: str = ""):
+    row = await get_user(uid)
+    mt = _mt_parse(row)
+    mn = _mn_parse(row)
+    unlocked = _mn_unlocked(mt)
+    lines = [f"{CV_CE} معدن · {_cv_ce('pickaxe')} {mt['pickaxe']} تیشه داری", ""]
+    job = mn["job"]
+    if job:
+        left = int(job["ready_at"] - time.time())
+        tname = MINE_TIERS[job["tier"]][0]
+        if left > 0:
+            lines.append(f"{_mn_ce(job['tier'])} در حال استخراج {tname}؛ {_duration_fa(left)} دیگه آماده‌ست.")
+        else:
+            lines.append(f"{_mn_ce(job['tier'])} استخراج {tname} آماده‌ست! برو تحویلش بگیر.")
+    else:
+        lines.append("الان چیزی در حال استخراج نیست.")
+    lines.append("")
+    for k in MINE_ORDER:
+        name, _e, _f, need, secs, prev = MINE_TIERS[k]
+        if k in unlocked:
+            lines.append(f"{_mn_ce(k)} {name}: {mt['minerals'][k]} دونه (تولید کل: {mt['produced'][k]}) · هر بار {need} تیشه · {_duration_fa(secs)}")
+        else:
+            lines.append(f"🔒 {name}: با تولید {prev[1]} {MINE_TIERS[prev[0]][0]} باز میشه")
+    text = B("\n".join(lines))
+    if note:
+        text = B(note) + "\n\n" + text
+    rows = []
+    if job and time.time() >= job["ready_at"]:
+        rows.append([btn("تحویل گرفتن", "success", icon=MINE_TIERS[job["tier"]][1], callback_data=f"cv:mc:{uid}")])
+    elif not job:
+        row = []
+        for k in unlocked:
+            row.append(btn(MINE_TIERS[k][0], "primary", callback_data=f"cv:ms:{uid}:{k}"))
+            if len(row) == 3:
+                rows.append(row); row = []
+        if row:
+            rows.append(row)
+    rows.append([btn("بازگشت", callback_data=f"cv:cv:{uid}")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def _mn_start(uid: int, tier: str):
+    async with pool.acquire() as c:
+        async with c.transaction():
+            u = await c.fetchrow("SELECT materials, mine_job FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            mt = _mt_parse(u)
+            mn = _mn_parse(u)
+            if mn["job"]:
+                return "busy", None
+            if tier not in _mn_unlocked(mt):
+                return "locked", None
+            need = MINE_TIERS[tier][3]
+            if mt["pickaxe"] < need:
+                return "poor", need
+            mt["pickaxe"] -= need
+            mn["job"] = {"tier": tier, "ready_at": time.time() + MINE_TIERS[tier][4]}
+            await c.execute("UPDATE users SET materials=$1, mine_job=$2 WHERE user_id=$3",
+                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False),
+                            json.dumps(mn, ensure_ascii=False), uid)
+            return "ok", mn["job"]
+
+
+async def _mn_collect(uid: int):
+    async with pool.acquire() as c:
+        async with c.transaction():
+            u = await c.fetchrow("SELECT materials, mine_job FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            mt = _mt_parse(u)
+            mn = _mn_parse(u)
+            job = mn["job"]
+            if not job or time.time() < job["ready_at"]:
+                return "notready", None
+            tier = job["tier"]
+            mt["minerals"][tier] += 1
+            mt["produced"][tier] += 1
+            mn["job"] = None
+            await c.execute("UPDATE users SET materials=$1, mine_job=$2 WHERE user_id=$3",
+                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False),
+                            json.dumps(mn, ensure_ascii=False), uid)
+            return "ok", tier
+
+
+def _cv_feed_text(info: dict) -> str:
+    if info["wasted"]:
+        return f"شتر پیاده شد و {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]} آورد بود، ولی انبارت پر بود و از دست رفت! برو انبار رو ارتقا بده."
+    extra = "" if info["item"] != "cash" else f" ({CV_CASH_AMOUNT:,} تومن)"
+    done = " · همه‌ی شترها رفتن، کاروان بعدی رو منتظر باش." if info["done"] else f" · {info['left']} شتر دیگه مونده."
+    return f"غذا دادی! {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]}{extra} گرفتی{done}"
+
+
+async def caravan_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    msg, user = update.effective_message, update.effective_user
+    key = _word_key(text)
+    rp = ReplyParameters(message_id=msg.message_id, allow_sending_without_reply=True)
+    if key in CV_HOME_WORDS or key in CV_CARAVAN_WORDS:
+        await upsert_user(user.id, user.full_name)
+        t, kb = await _cv_view(user.id)
+        await _ex_reply(msg, t, kb, rp)
+        return True
+    if key in CV_MINE_WORDS:
+        await upsert_user(user.id, user.full_name)
+        t, kb = await _mn_view(user.id)
+        await _ex_reply(msg, t, kb, rp)
+        return True
+    if key in CV_STORE_WORDS:
+        await upsert_user(user.id, user.full_name)
+        t, kb = await _wh_view(user.id)
+        await _ex_reply(msg, t, kb, rp)
+        return True
+    return False
+
+
+async def caravan_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    p = q.data.split(":")
+    try:
+        act, uid = p[1], int(p[2])
+    except (IndexError, ValueError):
+        await q.answer(); return
+    if q.from_user.id != uid:
+        await q.answer("این پنل مال شما نیست.", show_alert=True); return
+    await upsert_user(uid, q.from_user.full_name)
+    if act == "cv":
+        await q.answer(); t, kb = await _cv_view(uid); await _ex_edit(q, t, kb); return
+    if act == "f":
+        if len(p) < 4:
+            await q.answer(); return
+        st, info = await _cv_feed(uid, p[3])
+        if st != "ok":
+            msg = {"nofood": "این غذا رو دیگه نداری.", "nocamel": "همه‌ی شترها رو قبلاً اطعام کردی."}.get(st, "نشد.")
+            await q.answer(msg, show_alert=True)
+            t, kb = await _cv_view(uid); await _ex_edit(q, t, kb); return
+        await q.answer("دادی بهش ✅")
+        t, kb = await _cv_view(uid, _cv_feed_text(info)); await _ex_edit(q, t, kb); return
+    if act == "m":
+        await q.answer(); t, kb = await _mn_view(uid); await _ex_edit(q, t, kb); return
+    if act == "ms":
+        if len(p) < 4:
+            await q.answer(); return
+        st, info = await _mn_start(uid, p[3])
+        if st != "ok":
+            msg = {"busy": "یه استخراج دیگه در حال انجامه.", "locked": "این مرحله هنوز باز نشده.",
+                   "poor": f"تیشه‌ی کافی نداری؛ {info} تا لازمه."}.get(st, "نشد.")
+            await q.answer(msg, show_alert=True); return
+        await q.answer("استخراج شروع شد ⛏")
+        t, kb = await _mn_view(uid); await _ex_edit(q, t, kb); return
+    if act == "mc":
+        st, tier = await _mn_collect(uid)
+        if st != "ok":
+            await q.answer("هنوز آماده نیست.", show_alert=True); return
+        await q.answer("تحویل گرفتی ✅")
+        t, kb = await _mn_view(uid, f"۱ {MINE_TIERS[tier][0]} {_mn_ce(tier)} تحویل گرفتی!"); await _ex_edit(q, t, kb); return
+    if act == "w":
+        await q.answer(); t, kb = await _wh_view(uid); await _ex_edit(q, t, kb); return
+    if act == "wu":
+        st, info = await _wh_upgrade(uid)
+        if st != "ok":
+            need = " + ".join(f"{v} {_cv_ce(k)}" for k, v in info.items())
+            await q.answer(f"کافی نیست؛ لازمه: {need}", show_alert=True); return
+        await q.answer("انبار ارتقا پیدا کرد ✅")
+        t, kb = await _wh_view(uid, f"ظرفیت انبار شد {info} جا."); await _ex_edit(q, t, kb); return
+    await q.answer()
+
+
 # ───────── چت با «جینگو» (شخصیت خوابالو و بی‌حال) ─────────
 # کاربر می‌نویسه «جینگو سلام» / «جینگو حالت چطوره» و ربات با لحن خوابالو جواب میده.
 # از همون سرویس‌های هوش مصنوعیِ بالا (Gemini/Groq/OpenRouter) استفاده می‌کنه. فقط وقتی فعال میشه که پیام هیچ‌کدوم از
@@ -13723,6 +14148,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await bodyguard_text(update, context, text):
         return
     if await exchange_text(update, context, text):   # بورس/صرافی: «جینگو بورس» | «جینگو خرید طلا 1 میلیون»
+        return
+    if await caravan_text(update, context, text):   # کاروانسرا: «جینگو کاروانسرا» | «کاروان» | «معدن» | «انبار»
         return
     if await pet_text(update, context, text):
         return
@@ -14266,6 +14693,8 @@ async def on_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await account_transfer_input(update, context):
         return
     if msg and msg.text and await exchange_text(update, context, msg.text):   # بورس/صرافی تو پی‌وی هم کار می‌کنه
+        return
+    if msg and msg.text and await caravan_text(update, context, msg.text):   # کاروانسرا تو پی‌وی هم کار می‌کنه
         return
     if msg and msg.text and _pm_group_only_text(msg.text):
         await msg.reply_text(B(PM_GROUP_ONLY_TEXT), parse_mode="HTML")
@@ -21761,6 +22190,7 @@ def _is_bot_text_command(text: str) -> bool:
         "جاسوسی", "استعلامجاسوسی", "خریدجاسوسی", "خریدابزارجاسوسی", "بادیگارد", "خریدبادیگارد", "جینگونارنجک", "جینگوبمباتم", "پت", "پتنوازش", "پتغذا", "پتگردش", "جینگوپت", "جینگونوازش", "جینگوغذا", "جینگوگردش", "نوازش", "غذا", "گردش", "کازینو", "جینگوکافه", "کافهجینگو", "جینگودعوتبهکافه", "جینگودعوتکافه", "casino", "فروشگاه", "سکس", "موشک", "کراش",
         "قهر", "آشتی", "اشتی", "بغل", "بقل", "بوس", "بوش", "هدیه", "هدیهها", "gifts", "gift",
         "جینگوبورس", "جینگوصرافی", "جینگوترید", "بورس", "صرافی", "ترید", "پرتفوی", "پرتفویمن", "جینگوپرتفوی",
+        "کاروانسرا", "جینگوکاروانسرا", "کاروان", "جینگوکاروان", "معدن", "جینگومعدن", "انبار", "جینگوانبار",
     }
     if key in exact or key in WALLET_WORDS or key in TOP_WORDS or key in JOBS_WORDS or key in EDU_WORDS or key in LESSON_WORDS or key in SHIFT_WORDS or key in CAR_WORDS or key in GIFT_LIST_WORDS or key in HUG_WORDS or key in RIFT_WORDS or key in PEACE_WORDS or key in PAIR_FUN_WORDS:
         return True
@@ -28342,6 +28772,7 @@ def main():
     app.add_handler(CallbackQueryHandler(equip_cb, pattern=r"^eq:"))
     app.add_handler(CallbackQueryHandler(pet_cb, pattern=r"^pt:"))
     app.add_handler(CallbackQueryHandler(exchange_cb, pattern=r"^ex:"))
+    app.add_handler(CallbackQueryHandler(caravan_cb, pattern=r"^cv:"))
     app.add_handler(CallbackQueryHandler(cafe_cb, pattern=r"^cf:"))
     app.add_handler(CallbackQueryHandler(fastfood_cb, pattern=r"^ff:"))
     app.add_handler(CallbackQueryHandler(top_cb, pattern=r"^tp:"))
