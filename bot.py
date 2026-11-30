@@ -13627,7 +13627,7 @@ CV_MINE_WORDS = {"معدن", "جینگومعدن"}
 CV_STORE_WORDS = {"انبار", "جینگوانبار"}
 CV_CYCLE = 14 * 60 + 30          # فاصله‌ی اومدن کاروان بعدی
 CV_CAMELS = 3
-CV_TITLE_EID = "5080382987552424976"   # همون آیکن تیتر صرافی؛ اگه آیدی جدا داری بگو عوضش کنم
+CV_TITLE_EID = "5244790573251970967"   # ایموجی کاروانسرا
 CV_CE = f'<tg-emoji emoji-id="{CV_TITLE_EID}">🐫</tg-emoji>'
 CV_MINE_EID = "5465589000783812364"    # معدن
 CV_STORE_EID = "5228770315173120693"   # انبار
@@ -13639,14 +13639,18 @@ CV_DROPS = {
     "trowel":  ("کمچه",  "5379808569623332353", "🛠"),
     "pickaxe": ("تیشه معدن", "5197371802136892976", "⛏"),
     "brick":   ("آجر",   "5429579840355330334", "🧱"),
-    "cash":    ("پول",   None, "💰"),
+    "cash":    ("پول",   EID_MONEY, "💰"),
 }
 CV_CASH_AMOUNT = 100_000
 # کشورهایی که کاروان بعد از رفتن بهشون سفر می‌کنه (شانسی)
 CV_COUNTRIES = ("چین", "هند", "مصر", "ترکیه", "عراق", "سوریه", "یمن", "عمان", "ازبکستان", "ترکمنستان", "افغانستان", "ارمنستان")
 # انبار: ظرفیت و ارتقا (میخ/کمچه/آجر جا می‌گیرن؛ تیشه و پول جا نمی‌گیرن)
-WH_CAP_START = 5
-WH_CAP_STEP = 5
+WH_CAP_START = 50
+WH_CAP_STEP = 10
+WH_CAP_MAX = 500
+WH_MAX_LVL = (WH_CAP_MAX - WH_CAP_START) // WH_CAP_STEP
+CV_SELL_PRICE = 500_000          # قیمت فروش هر دونه
+CV_SELLABLE = ("nail", "brick", "trowel", "pickaxe")
 WH_UPGRADE_COST = lambda lvl: {"nail": 3 + lvl, "trowel": 2 + lvl, "brick": 2 + lvl}   # lvl: از ۰ شروع
 WH_MATS = ("nail", "trowel", "brick")
 # معدن: کلید → (اسم، ایموجی پرمیوم، ایموجی جایگزین، تیشه‌ی لازم، ثانیه‌ی استخراج، (منبع قبلی، تعداد لازم برای باز شدن) یا None)
@@ -13691,7 +13695,7 @@ def _mt_parse(row) -> dict:
     except Exception:
         d = {}
     out = {k: max(0, int(d.get(k, 0) or 0)) for k in ("nail", "trowel", "brick", "pickaxe")}
-    out["wh_lvl"] = max(0, int(d.get("wh_lvl", 0) or 0))
+    out["wh_lvl"] = min(WH_MAX_LVL, max(0, int(d.get("wh_lvl", 0) or 0)))
     minerals = d.get("minerals") if isinstance(d.get("minerals"), dict) else {}
     out["minerals"] = {k: max(0, int(minerals.get(k, 0) or 0)) for k in MINE_ORDER}
     produced = d.get("produced") if isinstance(d.get("produced"), dict) else {}
@@ -13808,10 +13812,12 @@ async def _cv_view(uid: int, note: str = ""):
     cv = await _cv_state(uid)
     lines = [f"{CV_CE} کاروانسرا · کاروان", ""]
     if cv["camels"]:
-        lines.append("کاروان رسیده! تا بهشون غذا ندی شترها نمی‌رن:")
+        lines.append("کاروان رسیده! بهشون غذا بده و بارشون رو برداشت کن:")
         for i, cm in enumerate(cv["camels"], 1):
-            mark = "✅" if cm.get("fed") else "🐫"
-            lines.append(f"{mark} شتر {i}: {_cv_ce(cm['item'])} {CV_DROPS[cm['item']][0]}" + (" (تحویل گرفتی)" if cm.get("fed") else ""))
+            if cm.get("fed"):
+                lines.append(f"✅ شتر {i}: {_cv_ce(cm['item'])} {CV_DROPS[cm['item']][0]} (تحویل گرفتی)")
+            else:   # تا برداشت نکنه معلوم نیست چی آورده
+                lines.append(f"{CV_CE} شتر {i}: بارش هنوز معلوم نیست")
         foods = await _cv_available_food(uid)
         if not any(not cm.get("fed") for cm in cv["camels"]):
             pass
@@ -13830,13 +13836,14 @@ async def _cv_view(uid: int, note: str = ""):
         foods = await _cv_available_food(uid)
         row = []
         for k, name, cce, qty, _kind in foods[:8]:
-            row.append(btn(f"{name} ({qty})", "success", callback_data=f"cv:f:{uid}:{k}"))
+            eid = re.search(r'emoji-id="(\d+)"', cce)
+            row.append(btn(f"{name} ({qty})", "success", icon=eid.group(1) if eid else None, callback_data=f"cv:f:{uid}:{k}"))
             if len(row) == 2:
                 rows.append(row); row = []
         if row:
             rows.append(row)
     if not cv["camels"]:   # زمانِ روی عکس ثابته؛ با این دکمه تازه میشه
-        rows.append([btn("به‌روزرسانی زمان", "primary", callback_data=f"cv:cv:{uid}")])
+        rows.append([btn("به‌روزرسانی زمان", "primary", icon=CV_TITLE_EID, callback_data=f"cv:cv:{uid}")])
     rows.append([btn("معدن", icon=CV_MINE_EID, callback_data=f"cv:m:{uid}"), btn("انبار", icon=CV_STORE_EID, callback_data=f"cv:w:{uid}")])
     return text, InlineKeyboardMarkup(rows), cv
 
@@ -13849,18 +13856,46 @@ async def _wh_view(uid: int, note: str = ""):
     for k in WH_MATS:
         lines.append(f"{_cv_ce(k)} {CV_DROPS[k][0]}: {mt[k]}")
     lines.append(f"{_cv_ce('pickaxe')} {CV_DROPS['pickaxe'][0]}: {mt['pickaxe']} (جدا از ظرفیت انبار)")
-    cost = WH_UPGRADE_COST(mt["wh_lvl"])
-    have_cost = all(mt[k] >= v for k, v in cost.items())
-    cost_txt = " + ".join(f"{v} {_cv_ce(k)}" for k, v in cost.items())
-    lines += ["", f"ارتقای بعدی (+{WH_CAP_STEP} جا): {cost_txt}"]
+    rows = []
+    lines += ["", f"قیمت فروش هر دونه: {CV_SELL_PRICE:,} تومن"]
+    if mt["wh_lvl"] >= WH_MAX_LVL:
+        lines.append(f"انبار به آخرین ظرفیت ({WH_CAP_MAX}) رسیده.")
+    else:
+        cost = WH_UPGRADE_COST(mt["wh_lvl"])
+        have_cost = all(mt[k] >= v for k, v in cost.items())
+        cost_txt = " + ".join(f"{v} {_cv_ce(k)}" for k, v in cost.items())
+        lines.append(f"ارتقای بعدی (+{WH_CAP_STEP} جا): {cost_txt}")
+        rows.append([btn(f"ارتقا بده (+{WH_CAP_STEP})", "success" if have_cost else None, icon=CV_STORE_EID,
+                         callback_data=f"cv:wu:{uid}")])
+    for k in CV_SELLABLE:
+        if mt[k] > 0:
+            name, eid, _fb = CV_DROPS[k]
+            rows.append([btn(f"فروش ۱ {name}", "primary", icon=eid, callback_data=f"cv:s:{uid}:{k}:1"),
+                         btn(f"فروش همه ({mt[k]})", "danger", icon=eid, callback_data=f"cv:s:{uid}:{k}:all")])
+    rows.append([btn("بازگشت", icon=CV_TITLE_EID, callback_data=f"cv:cv:{uid}")])
     text = B("\n".join(lines))
     if note:
         text = B(note) + "\n\n" + text
-    kb = InlineKeyboardMarkup([
-        [btn(f"ارتقا بده (+{WH_CAP_STEP})", "success" if have_cost else None, callback_data=f"cv:wu:{uid}")],
-        [btn("بازگشت", callback_data=f"cv:cv:{uid}")],
-    ])
-    return text, kb
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def _wh_sell(uid: int, item: str, sell_all: bool):
+    """فروش از انبار → (تعداد فروخته‌شده، پول). اگه چیزی نداشته باشه (0, 0)."""
+    if item not in CV_SELLABLE:
+        return 0, 0
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT materials FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            mt = _mt_parse(row)
+            qty = mt[item] if sell_all else min(1, mt[item])
+            if qty <= 0:
+                return 0, 0
+            mt[item] -= qty
+            money = qty * CV_SELL_PRICE
+            await c.execute("UPDATE users SET materials=$1, balance = balance + $2 WHERE user_id=$3",
+                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False), money, uid)
+            return qty, money
 
 
 async def _wh_upgrade(uid: int):
@@ -13868,6 +13903,8 @@ async def _wh_upgrade(uid: int):
         async with c.transaction():
             row = await c.fetchrow("SELECT materials FROM users WHERE user_id=$1 FOR UPDATE", uid)
             mt = _mt_parse(row)
+            if mt["wh_lvl"] >= WH_MAX_LVL:
+                return "max", None
             cost = WH_UPGRADE_COST(mt["wh_lvl"])
             if any(mt[k] < v for k, v in cost.items()):
                 return "poor", cost
@@ -13912,12 +13949,12 @@ async def _mn_view(uid: int, note: str = ""):
     elif not job:
         row = []
         for k in unlocked:
-            row.append(btn(MINE_TIERS[k][0], "primary", callback_data=f"cv:ms:{uid}:{k}"))
+            row.append(btn(MINE_TIERS[k][0], "primary", icon=MINE_TIERS[k][1], callback_data=f"cv:ms:{uid}:{k}"))
             if len(row) == 3:
                 rows.append(row); row = []
         if row:
             rows.append(row)
-    rows.append([btn("بازگشت", callback_data=f"cv:cv:{uid}")])
+    rows.append([btn("بازگشت", icon=CV_TITLE_EID, callback_data=f"cv:cv:{uid}")])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -13965,7 +14002,7 @@ async def _mn_collect(uid: int):
 
 def _cv_feed_text(info: dict) -> str:
     if info["wasted"]:
-        return f"شتر پیاده شد و {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]} آورد بود، ولی انبارت پر بود و از دست رفت! برو انبار رو ارتقا بده."
+        return f"شتر پیاده شد و {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]} آورد بود، ولی انبارت پر بود و از دست رفت! برو انبار رو ارتقا بده یا یه چیزی بفروش."
     extra = "" if info["item"] != "cash" else f" ({CV_CASH_AMOUNT:,} تومن)"
     done = " · همه‌ی شترها رفتن، کاروان بعدی رو منتظر باش." if info["done"] else f" · {info['left']} شتر دیگه مونده."
     return f"غذا دادی! {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]}{extra} گرفتی{done}"
@@ -22041,7 +22078,7 @@ _CV_PNG_CACHE: dict = {}
 def _cv_photo_key(cv: dict) -> tuple:
     if not cv.get("camels"):   # کاروان رفته → عکس کویر با مقصد و زمان باقی‌مونده
         return ("away", cv["country"], max(0, int(cv["next"] - time.time())))
-    return tuple((c["item"], bool(c.get("fed"))) for c in cv.get("camels", []))
+    return tuple(c["item"] if c.get("fed") else None for c in cv["camels"])
 
 
 def _cv_asset(b64text: str) -> Image.Image:
@@ -22088,14 +22125,16 @@ def _cv_render_away(country: str, left: int) -> bytes:
 
 
 def _cv_render(key: tuple) -> bytes:
-    """عکس کاروانسرا؛ جای «؟» تو حباب هر شتر، بارِ اون شتر میاد (تحویل‌گرفته‌ها تیک سبز می‌خورن)."""
+    """عکس کاروانسرا؛ حباب هر شتر «؟» می‌مونه و بعد از برداشت، بارش با تیک سبز نشون داده میشه."""
     if key[:1] == ("away",):   # زمانش هر بار فرق داره، کش نمیشه
         return _cv_render_away(key[1], key[2])
     if key in _CV_PNG_CACHE:
         return _CV_PNG_CACHE[key]
     img = _cv_asset(CV_BG_B64)
     d = ImageDraw.Draw(img)
-    for (item, fed), (cx, cy) in zip(key, CV_BUBBLES):
+    for item, (cx, cy) in zip(key, CV_BUBBLES):
+        if item is None:
+            continue
         d.rounded_rectangle((cx - 80, cy - 62, cx + 80, cy + 62), radius=40, fill=(255, 247, 232), outline=(60, 32, 18), width=7)
         pic = _cv_coins() if item == "cash" else _cv_asset(CV_ITEM_B64[item])
         if item in ("nail", "trowel"):   # باریک و بلندن؛ کج می‌ذاریم که تو حباب بزرگ‌تر دیده بشن
@@ -22103,10 +22142,9 @@ def _cv_render(key: tuple) -> bytes:
             pic = pic.crop(pic.getbbox())
         pic.thumbnail((138, 108), Image.LANCZOS)
         img.alpha_composite(pic, (cx - pic.width // 2, cy - pic.height // 2))
-        if fed:
-            bx, by = cx + 62, cy + 44
-            d.ellipse((bx - 26, by - 26, bx + 26, by + 26), fill=(46, 170, 80), outline=(255, 255, 255), width=5)
-            d.line(((bx - 12, by + 1), (bx - 3, by + 11), (bx + 14, by - 9)), fill=(255, 255, 255), width=7, joint="curve")
+        bx, by = cx + 62, cy + 44
+        d.ellipse((bx - 26, by - 26, bx + 26, by + 26), fill=(46, 170, 80), outline=(255, 255, 255), width=5)
+        d.line(((bx - 12, by + 1), (bx - 3, by + 11), (bx + 14, by - 9)), fill=(255, 255, 255), width=7, joint="curve")
     out = BytesIO()
     img.convert("RGB").resize((1280, 853), Image.LANCZOS).save(out, "JPEG", quality=88)
     if len(_CV_PNG_CACHE) >= 24:
@@ -22257,8 +22295,19 @@ async def caravan_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         t, kb = await _mn_view(uid, f"۱ {MINE_TIERS[tier][0]} {_mn_ce(tier)} تحویل گرفتی!"); await _cv_show(q, t, kb); return
     if act == "w":
         await q.answer(); t, kb = await _wh_view(uid); await _cv_show(q, t, kb); return
+    if act == "s":
+        if len(p) < 5:
+            await q.answer(); return
+        qty, money = await _wh_sell(uid, p[3], p[4] == "all")
+        if not qty:
+            await q.answer("چیزی برای فروش نداری.", show_alert=True)
+            t, kb = await _wh_view(uid); await _cv_show(q, t, kb); return
+        await q.answer("فروختی ✅")
+        t, kb = await _wh_view(uid, f"{qty} {CV_DROPS[p[3]][0]} {_cv_ce(p[3])} فروختی و {money:,} تومن گرفتی!"); await _cv_show(q, t, kb); return
     if act == "wu":
         st, info = await _wh_upgrade(uid)
+        if st == "max":
+            await q.answer("انبار به آخرین ظرفیت رسیده.", show_alert=True); return
         if st != "ok":
             need = " + ".join(f"{v} {CV_DROPS[k][0]}" for k, v in info.items())
             await q.answer(f"کافی نیست؛ لازمه: {need}", show_alert=True); return
