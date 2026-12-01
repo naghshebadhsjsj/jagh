@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import functools
 import html
 import json
 import logging
@@ -13681,6 +13682,10 @@ def _cv_parse(row) -> dict:
     except Exception:
         d = {}
     camels = [c for c in d.get("camels", []) if isinstance(c, dict) and c.get("item") in CV_DROPS][:CV_CAMELS]
+    for c in camels:
+        c["got"] = bool(c.get("got") or c.get("fed"))   # بارش برداشت شده؟
+        if c["got"] and c.get("want") not in FF_FOODS and c.get("want") not in FF_FRIDGE:
+            c["want"] = "water"
     nxt = float(d.get("next", 0) or 0)
     country = d.get("country")
     if country not in CV_COUNTRIES:   # کاروان‌هایی که قبل از این آپدیت رفتن
@@ -13734,65 +13739,69 @@ def _mn_unlocked(mt: dict) -> list:
     return out
 
 
-async def _cv_available_food(uid: int):
-    """لیست غذا/نوشیدنی‌هایی که کاربر تو فست‌فودیش موجودی داره (برای اطعام کاروان) → [(key, name, ce, qty, kind)]."""
-    row = await pool.fetchrow("SELECT d FROM fastfood WHERE user_id=$1", uid)
-    if not row:
-        return []
-    d = _ff_parse(row["d"])
-    unlocked = set(_ff_unlocked(d))
-    out = []
-    for k, qty in d.get("stock", {}).items():
-        qty = int(qty or 0)
-        if qty <= 0:
-            continue
-        if k in FF_FOODS and k in unlocked:
-            out.append((k, FF_FOODS[k][0], _ffce(k), qty, "food"))
-        elif k in FF_FRIDGE:
-            out.append((k, FF_FRIDGE[k][0], _ffce(k), qty, "fridge"))
-    return out
+def _cv_mt_dump(mt: dict) -> str:
+    return json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
+                      {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False)
 
 
-async def _cv_feed(uid: int, food_key: str):
-    """یه واحد غذا به اولین شترِ گرسنه می‌دی → (status, info). status: ok | nofood | nocamel | full"""
+async def _cv_collect(uid: int):
+    """مرحله‌ی اول: بار همه‌ی شترها رو می‌گیری، و تازه معلوم میشه هر کدوم چه غذایی می‌خواد.
+    → لیست (آیتم, از‌دست‌رفت؟)؛ لیست خالی یعنی چیزی برای برداشت نبود."""
     async with pool.acquire() as c:
         async with c.transaction():
             u = await c.fetchrow("SELECT caravan, materials FROM users WHERE user_id=$1 FOR UPDATE", uid)
             cv = _cv_parse(u)
-            idx = next((i for i, cm in enumerate(cv["camels"]) if not cm.get("fed")), None)
-            if idx is None:
+            todo = [cm for cm in cv["camels"] if not cm["got"]]
+            if not todo:
+                return []
+            ff = await c.fetchrow("SELECT d FROM fastfood WHERE user_id=$1", uid)
+            d = _ff_parse(ff["d"]) if ff else _ff_new()
+            wants = list(_ff_unlocked(d)) + list(FF_FRIDGE)   # فقط چیزایی که کاربر می‌تونه تهیه کنه
+            mt = _mt_parse(u)
+            got, money = [], 0
+            for cm in todo:
+                item, wasted = cm["item"], False
+                if item == "cash":
+                    money += CV_CASH_AMOUNT
+                elif item == "pickaxe":
+                    mt["pickaxe"] += 1
+                elif _wh_used(mt) >= _wh_cap(mt):
+                    wasted = True
+                else:
+                    mt[item] += 1
+                cm["got"] = True
+                cm["want"] = random.choice(wants)
+                got.append((item, wasted))
+            await c.execute("UPDATE users SET caravan=$1, materials=$2, balance = balance + $3 WHERE user_id=$4",
+                            json.dumps(cv, ensure_ascii=False), _cv_mt_dump(mt), money, uid)
+            return got
+
+
+async def _cv_feed(uid: int, food_key: str):
+    """مرحله‌ی دوم: به شتری که این غذا رو می‌خواد میدی → (status, info). status: ok | nofood | nocamel"""
+    async with pool.acquire() as c:
+        async with c.transaction():
+            u = await c.fetchrow("SELECT caravan FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            cv = _cv_parse(u)
+            cm = next((x for x in cv["camels"] if x["got"] and not x.get("fed") and x.get("want") == food_key), None)
+            if cm is None:
                 return "nocamel", None
             ff = await c.fetchrow("SELECT d FROM fastfood WHERE user_id=$1 FOR UPDATE", uid)
             d = _ff_parse(ff["d"]) if ff else _ff_new()
             have = int(d.get("stock", {}).get(food_key, 0))
-            if have <= 0 or (food_key in FF_FOODS and food_key not in _ff_unlocked(d)):
+            if have <= 0:
                 return "nofood", None
             d["stock"][food_key] = have - 1
             await c.execute("INSERT INTO fastfood(user_id, d, created) VALUES($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET d=$2",
                             uid, json.dumps(d, ensure_ascii=False), time.time())
-            item = cv["camels"][idx]["item"]
-            cv["camels"][idx]["fed"] = True
-            wasted = False
-            mt = _mt_parse(u)
-            if item == "cash":
-                await c.execute("UPDATE users SET balance = balance + $1 WHERE user_id=$2", CV_CASH_AMOUNT, uid)
-            elif item == "pickaxe":
-                mt["pickaxe"] += 1
-            else:
-                if _wh_used(mt) >= _wh_cap(mt):
-                    wasted = True
-                else:
-                    mt[item] += 1
-            left = [cm for cm in cv["camels"] if not cm.get("fed")]
+            cm["fed"] = True
+            left = sum(1 for x in cv["camels"] if not x.get("fed"))
             if not left:
                 cv["camels"] = []
                 cv["next"] = time.time() + CV_CYCLE
                 cv["country"] = random.choice(CV_COUNTRIES)
-            await c.execute("UPDATE users SET caravan=$1, materials=$2 WHERE user_id=$3",
-                            json.dumps(cv, ensure_ascii=False),
-                            json.dumps({k: mt[k] for k in ("nail", "trowel", "brick", "pickaxe", "wh_lvl")} |
-                                       {"minerals": mt["minerals"], "produced": mt["produced"]}, ensure_ascii=False), uid)
-            return "ok", {"item": item, "wasted": wasted, "left": len(left), "done": not left}
+            await c.execute("UPDATE users SET caravan=$1 WHERE user_id=$2", json.dumps(cv, ensure_ascii=False), uid)
+            return "ok", {"food": food_key, "left": left, "done": not left}
 
 
 async def _cv_state(uid: int):
@@ -13811,37 +13820,35 @@ async def _cv_state(uid: int):
 async def _cv_view(uid: int, note: str = ""):
     cv = await _cv_state(uid)
     lines = [f"{CV_CE} کاروانسرا · کاروان", ""]
-    if cv["camels"]:
-        lines.append("کاروان رسیده! بهشون غذا بده و بارشون رو برداشت کن:")
+    rows = []
+    if cv["camels"] and any(not cm["got"] for cm in cv["camels"]):
+        lines.append("کاروان رسیده! اول بار شترها رو بگیر تا ببینی چی آوردن.")
+        rows.append([btn("برداشت بار شترها", "success", icon=CV_TITLE_EID, callback_data=f"cv:g:{uid}")])
+    elif cv["camels"]:
+        ff = await pool.fetchrow("SELECT d FROM fastfood WHERE user_id=$1", uid)
+        stock = (_ff_parse(ff["d"]) if ff else _ff_new()).get("stock", {})
+        lines.append("حالا غذایی که می‌خوان رو بده تا برن:")
+        wanted = []
         for i, cm in enumerate(cv["camels"], 1):
+            head = f"شتر {i} · آورد: {_cv_ce(cm['item'])} {CV_DROPS[cm['item']][0]}"
             if cm.get("fed"):
-                lines.append(f"✅ شتر {i}: {_cv_ce(cm['item'])} {CV_DROPS[cm['item']][0]} (تحویل گرفتی)")
-            else:   # تا برداشت نکنه معلوم نیست چی آورده
-                lines.append(f"{CV_CE} شتر {i}: بارش هنوز معلوم نیست")
-        foods = await _cv_available_food(uid)
-        if not any(not cm.get("fed") for cm in cv["camels"]):
-            pass
-        elif not foods:
-            lines += ["", "غذایی تو فست‌فودیت نداری؛ یه چیزی بپز یا تو یخچالت داشته باش تا بتونی بهشون بدی."]
-        else:
-            lines += ["", "یکی از این غذاها رو بهشون بده:"]
+                lines.append(f"✅ {head} · سیر شد")
+            else:
+                w = cm["want"]
+                lines.append(f"{CV_CE} {head} · می‌خواد: {_ffce(w)} {_ffname(w)}")
+                if w not in wanted:
+                    wanted.append(w)
+        for w in wanted:
+            eid = re.search(r'emoji-id="(\d+)"', _ffce(w))
+            have = int(stock.get(w, 0) or 0)
+            rows.append([btn(f"بده: {_ffname(w)} (داری: {have})", "success" if have else None,
+                             icon=eid.group(1) if eid else None, callback_data=f"cv:f:{uid}:{w}")])
     else:
         left = max(0, int(cv["next"] - time.time()))
         lines.append(f"کاروان به {cv['country']} سفر کرده؛ {_duration_fa(left)} دیگه مونده تا بیاد." if left else "کاروان داره می‌رسه؛ یه لحظه دیگه دوباره نگاه کن.")
     text = B("\n".join(lines))
     if note:
         text = B(note) + "\n\n" + text
-    rows = []
-    if cv["camels"] and any(not cm.get("fed") for cm in cv["camels"]):
-        foods = await _cv_available_food(uid)
-        row = []
-        for k, name, cce, qty, _kind in foods[:8]:
-            eid = re.search(r'emoji-id="(\d+)"', cce)
-            row.append(btn(f"{name} ({qty})", "success", icon=eid.group(1) if eid else None, callback_data=f"cv:f:{uid}:{k}"))
-            if len(row) == 2:
-                rows.append(row); row = []
-        if row:
-            rows.append(row)
     if not cv["camels"]:   # زمانِ روی عکس ثابته؛ با این دکمه تازه میشه
         rows.append([btn("به‌روزرسانی زمان", "primary", icon=CV_TITLE_EID, callback_data=f"cv:cv:{uid}")])
     rows.append([btn("معدن", icon=CV_MINE_EID, callback_data=f"cv:m:{uid}"), btn("انبار", icon=CV_STORE_EID, callback_data=f"cv:w:{uid}")])
@@ -14000,12 +14007,20 @@ async def _mn_collect(uid: int):
             return "ok", tier
 
 
+def _cv_collect_text(got: list) -> str:
+    parts, lost = [], []
+    for item, wasted in got:
+        name = f"{_cv_ce(item)} {CV_DROPS[item][0]}" + (f" ({CV_CASH_AMOUNT:,} تومن)" if item == "cash" else "")
+        (lost if wasted else parts).append(name)
+    out = ("برداشت کردی: " + "، ".join(parts)) if parts else ""
+    if lost:
+        out += ("\n" if out else "") + "انبارت پر بود و این‌ها از دست رفت: " + "، ".join(lost)
+    return out
+
+
 def _cv_feed_text(info: dict) -> str:
-    if info["wasted"]:
-        return f"شتر پیاده شد و {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]} آورد بود، ولی انبارت پر بود و از دست رفت! برو انبار رو ارتقا بده یا یه چیزی بفروش."
-    extra = "" if info["item"] != "cash" else f" ({CV_CASH_AMOUNT:,} تومن)"
-    done = " · همه‌ی شترها رفتن، کاروان بعدی رو منتظر باش." if info["done"] else f" · {info['left']} شتر دیگه مونده."
-    return f"غذا دادی! {_cv_ce(info['item'])} {CV_DROPS[info['item']][0]}{extra} گرفتی{done}"
+    done = "همه‌ی شترها رفتن، کاروان بعدی رو منتظر باش." if info["done"] else f"{info['left']} شتر دیگه مونده."
+    return f"{_ffce(info['food'])} {_ffname(info['food'])} دادی · {done}"
 
 
 # ── عکس کاروانسرا (داخل خود فایل؛ فایل جدا لازم نیست) ──
@@ -22073,16 +22088,22 @@ IA1IdnetAlJP9o4i8vDO9GPnlzeWGPxeYAjMhe3hD586/szp4ydOLA63N6bTNH1bq9N6m02zg+Ukf85G
 CV_BUBBLES = ((353, 334), (781, 348), (1243, 375))
 _CV_FIDS: dict = {}      # وضعیت شترها → file_id تلگرام (تا هر بار دوباره آپلود نشه)
 _CV_PNG_CACHE: dict = {}
+_CV_SHOWN: dict = {}     # (چت، پیام) → عکسی که الان روشه؛ اگه عوض نشده فقط متن رو ادیت می‌کنیم
 
 
 def _cv_photo_key(cv: dict) -> tuple:
     if not cv.get("camels"):   # کاروان رفته → عکس کویر با مقصد و زمان باقی‌مونده
         return ("away", cv["country"], max(0, int(cv["next"] - time.time())))
-    return tuple(c["item"] if c.get("fed") else None for c in cv["camels"])
+    return tuple(c["item"] if c["got"] else None for c in cv["camels"])   # غذا دادن عکس رو عوض نمی‌کنه
+
+
+@functools.lru_cache(maxsize=8)
+def _cv_decode(b64text: str) -> Image.Image:
+    return Image.open(BytesIO(base64.b64decode("".join(b64text.split())))).convert("RGBA")
 
 
 def _cv_asset(b64text: str) -> Image.Image:
-    return Image.open(BytesIO(base64.b64decode("".join(b64text.split())))).convert("RGBA")
+    return _cv_decode(b64text).copy()   # فقط بار اول دیکد میشه
 
 
 def _cv_coins() -> Image.Image:
@@ -22120,12 +22141,12 @@ def _cv_render_away(country: str, left: int) -> bytes:
     line("زمان باقی‌مانده تا برگشت", 425, 44, (255, 232, 190))
     line(_duration_fa(left), 540, 76, (255, 205, 70))
     out = BytesIO()
-    img.convert("RGB").save(out, "JPEG", quality=88)
+    img.convert("RGB").resize((960, 640), Image.BILINEAR).save(out, "JPEG", quality=82)
     return out.getvalue()
 
 
 def _cv_render(key: tuple) -> bytes:
-    """عکس کاروانسرا؛ حباب هر شتر «؟» می‌مونه و بعد از برداشت، بارش با تیک سبز نشون داده میشه."""
+    """عکس کاروانسرا؛ حباب هر شتر «؟» می‌مونه و بعد از برداشت، بارش نشون داده میشه."""
     if key[:1] == ("away",):   # زمانش هر بار فرق داره، کش نمیشه
         return _cv_render_away(key[1], key[2])
     if key in _CV_PNG_CACHE:
@@ -22142,11 +22163,8 @@ def _cv_render(key: tuple) -> bytes:
             pic = pic.crop(pic.getbbox())
         pic.thumbnail((138, 108), Image.LANCZOS)
         img.alpha_composite(pic, (cx - pic.width // 2, cy - pic.height // 2))
-        bx, by = cx + 62, cy + 44
-        d.ellipse((bx - 26, by - 26, bx + 26, by + 26), fill=(46, 170, 80), outline=(255, 255, 255), width=5)
-        d.line(((bx - 12, by + 1), (bx - 3, by + 11), (bx + 14, by - 9)), fill=(255, 255, 255), width=7, joint="curve")
     out = BytesIO()
-    img.convert("RGB").resize((1280, 853), Image.LANCZOS).save(out, "JPEG", quality=88)
+    img.convert("RGB").resize((960, 640), Image.BILINEAR).save(out, "JPEG", quality=82)
     if len(_CV_PNG_CACHE) >= 24:
         _CV_PNG_CACHE.pop(next(iter(_CV_PNG_CACHE)))
     _CV_PNG_CACHE[key] = out.getvalue()
@@ -22156,6 +22174,12 @@ def _cv_render(key: tuple) -> bytes:
 def _cv_remember(key: tuple, file_id: str):
     if key[:1] != ("away",):
         _CV_FIDS[key] = file_id
+
+
+def _cv_mark_shown(chat_id: int, message_id: int, key: tuple):
+    if len(_CV_SHOWN) >= 5000:
+        _CV_SHOWN.pop(next(iter(_CV_SHOWN)))
+    _CV_SHOWN[(chat_id, message_id)] = key
 
 
 async def _cv_photo_src(cv: dict):
@@ -22179,11 +22203,12 @@ async def _cv_send(bot, chat_id: int, text: str, kb, rp, cv: dict) -> bool:
             m = await bot.send_photo(chat_id, src, caption=cap, parse_mode="HTML", reply_markup=markup, reply_parameters=rp)
             if m.photo:
                 _cv_remember(key, m.photo[-1].file_id)
+                _cv_mark_shown(chat_id, m.message_id, key)
             return True
         except Exception as e:
             log.warning("caravan photo send failed: %s", e)
             _CV_FIDS.pop(key, None)
-            src = _cv_render(key)
+            src = await asyncio.to_thread(_cv_render, key)
     return False
 
 
@@ -22197,7 +22222,7 @@ async def _cv_show(q, text: str, kb, cv: dict | None = None):
     m = q.message
     if getattr(m, "photo", None):
         key = src = None
-        if cv is not None:
+        if cv is not None and _CV_SHOWN.get((m.chat_id, m.message_id)) != _cv_photo_key(cv):
             try:
                 key, src = await _cv_photo_src(cv)
             except Exception:
@@ -22210,6 +22235,7 @@ async def _cv_show(q, text: str, kb, cv: dict | None = None):
                     r = await q.edit_message_media(InputMediaPhoto(src, caption=cap, parse_mode="HTML"), reply_markup=markup)
                     if getattr(r, "photo", None):
                         _cv_remember(key, r.photo[-1].file_id)
+                    _cv_mark_shown(m.chat_id, m.message_id, key)
                 return
             except Exception as e:
                 if "not modified" in str(e).lower():
@@ -22217,7 +22243,7 @@ async def _cv_show(q, text: str, kb, cv: dict | None = None):
                 log.warning("caravan edit failed: %s", e)
                 if key is not None:
                     _CV_FIDS.pop(key, None)
-                    src = _cv_render(key)
+                    src = await asyncio.to_thread(_cv_render, key)
         return
     if cv is not None:   # پیام متنیه (مثلا از «معدن» یا «انبار» اومده) → با عکس دوباره می‌فرستیم
         rt = getattr(m, "reply_to_message", None)
@@ -22265,12 +22291,16 @@ async def caravan_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await upsert_user(uid, q.from_user.full_name)
     if act == "cv":
         await q.answer(); t, kb, cv = await _cv_view(uid); await _cv_show(q, t, kb, cv); return
+    if act == "g":
+        got = await _cv_collect(uid)
+        await q.answer("برداشت کردی ✅" if got else "بارشون رو قبلاً گرفتی.")
+        t, kb, cv = await _cv_view(uid, _cv_collect_text(got) if got else ""); await _cv_show(q, t, kb, cv); return
     if act == "f":
         if len(p) < 4:
             await q.answer(); return
         st, info = await _cv_feed(uid, p[3])
         if st != "ok":
-            msg = {"nofood": "این غذا رو دیگه نداری.", "nocamel": "همه‌ی شترها رو قبلاً اطعام کردی."}.get(st, "نشد.")
+            msg = {"nofood": "از این غذا نداری؛ اول تو فست‌فودیت تهیه‌اش کن.", "nocamel": "هیچ شتری الان اینو نمی‌خواد."}.get(st, "نشد.")
             await q.answer(msg, show_alert=True)
             t, kb, cv = await _cv_view(uid); await _cv_show(q, t, kb, cv); return
         await q.answer("دادی بهش ✅")
