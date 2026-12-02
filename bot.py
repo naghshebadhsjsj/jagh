@@ -13665,6 +13665,13 @@ MINE_TIERS = {
 MINE_ORDER = ["clay", "turquoise", "silver", "gold", "diamond"]
 
 
+def _bar(done: float, total: float, n: int = 12) -> str:
+    """نوار پیشرفت متنی: ▰▰▰▱▱ ۴۰٪"""
+    f = 0.0 if total <= 0 else min(1.0, max(0.0, done / total))
+    k = int(round(f * n))
+    return "▰" * k + "▱" * (n - k) + f" {int(f * 100)}٪"
+
+
 def _cv_ce(key: str) -> str:
     name, eid, fb = CV_DROPS[key]
     return f'<tg-emoji emoji-id="{eid}">{fb}</tg-emoji>' if eid else fb
@@ -13845,7 +13852,11 @@ async def _cv_view(uid: int, note: str = ""):
                              icon=eid.group(1) if eid else None, callback_data=f"cv:f:{uid}:{w}")])
     else:
         left = max(0, int(cv["next"] - time.time()))
-        lines.append(f"کاروان به {cv['country']} سفر کرده؛ {_duration_fa(left)} دیگه مونده تا بیاد." if left else "کاروان داره می‌رسه؛ یه لحظه دیگه دوباره نگاه کن.")
+        lines.append(f"کاروان به {cv['country']} سفر کرده؛ {_duration_fa(left)} دیگه مونده تا بیاد.")
+        if left:
+            lines.append(_bar(CV_CYCLE - left, CV_CYCLE))
+        else:
+            lines.append( "کاروان داره می‌رسه؛ یه لحظه دیگه دوباره نگاه کن.")
     text = B("\n".join(lines))
     if note:
         text = B(note) + "\n\n" + text
@@ -13859,7 +13870,7 @@ async def _wh_view(uid: int, note: str = ""):
     row = await get_user(uid)
     mt = _mt_parse(row)
     cap, used = _wh_cap(mt), _wh_used(mt)
-    lines = [f"{CV_STORE_CE} انبار · {used}/{cap} جا پر شده", ""]
+    lines = [f"{CV_STORE_CE} انبار · {used}/{cap} جا پر شده", _bar(used, cap), ""]
     for k in WH_MATS:
         lines.append(f"{_cv_ce(k)} {CV_DROPS[k][0]}: {mt[k]}")
     lines.append(f"{_cv_ce('pickaxe')} {CV_DROPS['pickaxe'][0]}: {mt['pickaxe']} (جدا از ظرفیت انبار)")
@@ -13935,7 +13946,9 @@ async def _mn_view(uid: int, note: str = ""):
         left = int(job["ready_at"] - time.time())
         tname = MINE_TIERS[job["tier"]][0]
         if left > 0:
+            total = MINE_TIERS[job["tier"]][4]
             lines.append(f"{_mn_ce(job['tier'])} در حال استخراج {tname}؛ {_duration_fa(left)} دیگه آماده‌ست.")
+            lines.append(_bar(total - left, total))
         else:
             lines.append(f"{_mn_ce(job['tier'])} استخراج {tname} آماده‌ست! برو تحویلش بگیر.")
     else:
@@ -22139,7 +22152,12 @@ def _cv_render_away(country: str, left: int) -> bytes:
 
     line(f"کاروان به {country} سفر کرده", 320, 66, (255, 255, 255))
     line("زمان باقی‌مانده تا برگشت", 425, 44, (255, 232, 190))
-    line(_duration_fa(left), 540, 76, (255, 205, 70))
+    line(_duration_fa(left), 510, 76, (255, 205, 70))
+    frac = min(1.0, max(0.0, 1 - left / CV_CYCLE))
+    x0, x1, y0, y1 = 290, 990, 580, 612
+    d.rounded_rectangle((x0, y0, x1, y1), radius=16, fill=(40, 18, 8, 255), outline=(255, 232, 190, 255), width=3)
+    if frac > 0:
+        d.rounded_rectangle((x0 + 4, y0 + 4, max(x0 + 24, x0 + 4 + (x1 - x0 - 8) * frac), y1 - 4), radius=12, fill=(255, 205, 70, 255))
     out = BytesIO()
     img.convert("RGB").resize((960, 640), Image.BILINEAR).save(out, "JPEG", quality=82)
     return out.getvalue()
