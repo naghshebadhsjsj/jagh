@@ -13665,7 +13665,7 @@ MINE_TIERS = {
 MINE_ORDER = ["clay", "turquoise", "silver", "gold", "diamond"]
 
 
-def _bar(done: float, total: float, n: int = 12) -> str:
+def _cv_bar(done: float, total: float, n: int = 12) -> str:
     """نوار پیشرفت متنی: ▰▰▰▱▱ ۴۰٪"""
     f = 0.0 if total <= 0 else min(1.0, max(0.0, done / total))
     k = int(round(f * n))
@@ -13818,7 +13818,7 @@ async def _cv_state(uid: int):
             row = await c.fetchrow("SELECT caravan FROM users WHERE user_id=$1 FOR UPDATE", uid)
             cv = _cv_parse(row)
             if not cv["camels"] and time.time() >= (cv["next"] or 0):
-                cv["camels"] = [{"item": random.choice(list(CV_DROPS)), "fed": False} for _ in range(CV_CAMELS)]
+                cv["camels"] = [{"item": random.choice(list(CV_DROPS)), "got": False, "fed": False} for _ in range(CV_CAMELS)]
                 cv["next"] = 0
                 await c.execute("UPDATE users SET caravan=$1 WHERE user_id=$2", json.dumps(cv, ensure_ascii=False), uid)
     return cv
@@ -13854,7 +13854,7 @@ async def _cv_view(uid: int, note: str = ""):
         left = max(0, int(cv["next"] - time.time()))
         lines.append(f"کاروان به {cv['country']} سفر کرده؛ {_duration_fa(left)} دیگه مونده تا بیاد.")
         if left:
-            lines.append(_bar(CV_CYCLE - left, CV_CYCLE))
+            lines.append(_cv_bar(CV_CYCLE - left, CV_CYCLE))
         else:
             lines.append( "کاروان داره می‌رسه؛ یه لحظه دیگه دوباره نگاه کن.")
     text = B("\n".join(lines))
@@ -13870,7 +13870,7 @@ async def _wh_view(uid: int, note: str = ""):
     row = await get_user(uid)
     mt = _mt_parse(row)
     cap, used = _wh_cap(mt), _wh_used(mt)
-    lines = [f"{CV_STORE_CE} انبار · {used}/{cap} جا پر شده", _bar(used, cap), ""]
+    lines = [f"{CV_STORE_CE} انبار · {used}/{cap} جا پر شده", _cv_bar(used, cap), ""]
     for k in WH_MATS:
         lines.append(f"{_cv_ce(k)} {CV_DROPS[k][0]}: {mt[k]}")
     lines.append(f"{_cv_ce('pickaxe')} {CV_DROPS['pickaxe'][0]}: {mt['pickaxe']} (جدا از ظرفیت انبار)")
@@ -13948,7 +13948,7 @@ async def _mn_view(uid: int, note: str = ""):
         if left > 0:
             total = MINE_TIERS[job["tier"]][4]
             lines.append(f"{_mn_ce(job['tier'])} در حال استخراج {tname}؛ {_duration_fa(left)} دیگه آماده‌ست.")
-            lines.append(_bar(total - left, total))
+            lines.append(_cv_bar(total - left, total))
         else:
             lines.append(f"{_mn_ce(job['tier'])} استخراج {tname} آماده‌ست! برو تحویلش بگیر.")
     else:
@@ -37061,7 +37061,122 @@ def _make_update_processor():
     return _PerUserProcessor(128)
 
 
+# ───────── انتقال دیتابیس به سرور جدید (/migrate_db) ─────────
+# روی ربات قدیمی: متغیر NEW_DATABASE_URL (آدرس Public دیتابیس جدید) رو بذار، بعد تو پی‌وی بنویس /migrate_db go
+# روی ربات جدید: تا انتقال تموم نشده متغیر STANDBY=1 بذار (فقط جدول‌ها رو می‌سازه و روشن نمیشه)
+def _qid(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+async def _migrate_copy(new_url: str, say) -> list:
+    """همه‌ی جدول‌های دیتابیس فعلی رو (از یه اسنپ‌شات یکدست) تو دیتابیس جدید کپی می‌کنه. → خطوط گزارش."""
+    nc = await asyncpg.connect(new_url, timeout=30)
+    report = []
+    try:
+        tq = "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"
+        cq = ("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 "
+              "AND is_generated='NEVER' ORDER BY ordinal_position")
+        async with pool.acquire() as oc:
+            async with oc.transaction(isolation="repeatable_read", readonly=True):
+                old_t = {r[0] for r in await oc.fetch(tq)}
+                new_t = {r[0] for r in await nc.fetch(tq)}
+                tables = sorted(old_t & new_t)
+                if not tables:
+                    raise RuntimeError("تو دیتابیس جدید جدولی نیست؛ اول ربات جدید رو با STANDBY=1 روشن کن.")
+                missing = sorted(old_t - new_t)
+                cols = {}
+                for t in tables:
+                    nset = {r[0] for r in await nc.fetch(cq, t)}
+                    cols[t] = [r[0] for r in await oc.fetch(cq, t) if r[0] in nset]
+                # ترتیب درج: جدول‌های والد قبل از فرزند (اگه نتونیم کلید خارجی رو خاموش کنیم)
+                deps = {t: set() for t in tables}
+                for a, b in await nc.fetch("SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint WHERE contype='f'"):
+                    a, b = a.strip('"'), b.strip('"')
+                    if a in deps and b in deps and a != b:
+                        deps[a].add(b)
+                order, left = [], dict(deps)
+                while left:
+                    ready = sorted(t for t, d in left.items() if not (d & set(left)))
+                    if not ready:
+                        ready = sorted(left)
+                    for t in ready:
+                        order.append(t); left.pop(t)
+                try:
+                    await nc.execute("SET session_replication_role = replica")
+                except Exception:
+                    pass
+                async with nc.transaction():
+                    await nc.execute("TRUNCATE " + ", ".join(_qid(t) for t in order))
+                    for i, t in enumerate(order, 1):
+                        cl = ", ".join(_qid(c) for c in cols[t])
+                        batch = []
+                        async for rec in oc.cursor(f"SELECT {cl} FROM {_qid(t)}", prefetch=2000):
+                            batch.append(tuple(rec))
+                            if len(batch) >= 2000:
+                                await nc.copy_records_to_table(t, records=batch, columns=cols[t]); batch = []
+                        if batch:
+                            await nc.copy_records_to_table(t, records=batch, columns=cols[t])
+                        if i % 15 == 0:
+                            await say(f"{i}/{len(order)} جدول کپی شد…")
+                    for t in order:   # شمارنده‌های خودکار (id) رو بعد از آخرین ردیف ست می‌کنیم
+                        for c in cols[t]:
+                            seq = await nc.fetchval("SELECT pg_get_serial_sequence($1, $2)", f"public.{_qid(t)}", c)
+                            if seq:
+                                await nc.execute(f"SELECT setval($1::regclass, COALESCE((SELECT MAX({_qid(c)}) FROM {_qid(t)}), 0) + 1, false)", seq)
+                bad = []
+                for t in order:   # شمارش ردیف‌ها: قدیم باید با جدید برابر باشه
+                    a = await oc.fetchval(f"SELECT COUNT(*) FROM {_qid(t)}")
+                    b = await nc.fetchval(f"SELECT COUNT(*) FROM {_qid(t)}")
+                    if a != b:
+                        bad.append(f"{t}: {a} ← {b}")
+        report.append(f"{len(order)} جدول کپی شد.")
+        report.append("همه‌ی تعداد ردیف‌ها برابره ✅" if not bad else "ناهمخوانی تعداد ردیف: " + "، ".join(bad))
+        if missing:
+            report.append("جدول‌هایی که تو دیتابیس جدید نبودن (کپی نشدن): " + "، ".join(missing))
+        return report
+    finally:
+        await nc.close()
+
+
+async def migrate_db_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user, msg = update.effective_user, update.effective_message
+    if not user or user.id not in OWNER_IDS:
+        return
+    new_url = os.environ.get("NEW_DATABASE_URL", "").strip()
+    if not new_url:
+        await msg.reply_text("اول تو Railway روی همین ربات متغیر NEW_DATABASE_URL رو بذار (آدرس Public دیتابیس جدید)، بعد دوباره بزن.")
+        return
+    if (context.args or [""])[0] != "go":
+        await msg.reply_text("آماده‌ام. با /migrate_db go شروع می‌شه؛ ربات برای بقیه‌ی کاربرها موقتاً خاموش میشه تا کپی تموم شه. "
+                             "تو یه ساعت خلوت بزن و بعد از پیام «تموم شد» ربات قدیمی رو خاموش کن.")
+        return
+    global BOT_ENABLED
+    BOT_ENABLED = False   # فقط تو حافظه؛ تو دیتابیس چیزی عوض نمیشه
+    status = await msg.reply_text("شروع شد… ربات برای کاربرها خاموشه.")
+
+    async def say(t):
+        try:
+            await status.edit_text(t)
+        except Exception:
+            pass
+    try:
+        lines = await _migrate_copy(new_url, say)
+        await msg.reply_text("✅ انتقال تموم شد.\n" + "\n".join(lines) + "\n\nحالا ربات قدیمی رو خاموش کن و STANDBY رو از ربات جدید بردار.")
+    except Exception as e:
+        log.exception("migrate_db failed")
+        BOT_ENABLED = True
+        await msg.reply_text(("❌ انتقال انجام نشد و دیتابیس جدید دست‌نخورده موند؛ ربات دوباره روشن شد.\n" + str(e)[:600]).replace(new_url, "***"))
+
+
 def main():
+    if os.environ.get("STANDBY") == "1":   # ربات جدید قبل از انتقال: فقط جدول‌ها ساخته میشن، پولینگ شروع نمیشه
+        async def _standby():
+            await init_db(None)
+            await boss_init_db()
+            log.info("STANDBY: schema ready, waiting for migration")
+            await asyncio.Event().wait()
+        asyncio.run(_standby())
+        return
     _install_auto_reply()
     _builder = (
         Application.builder()
@@ -37123,6 +37238,7 @@ def main():
     app.add_handler(CallbackQueryHandler(mini_subscription_review_cb, pattern=r"^sub:(ok|no):\d+$"))
     app.add_handler(CallbackQueryHandler(jagsal_cb, pattern=r"^jgs:"))
     app.add_handler(CommandHandler("admin", admin_cmd, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("migrate_db", migrate_db_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("support", support_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("addsupport", add_support_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(support_cb, pattern=r"^sup:"))
