@@ -964,6 +964,9 @@ async def init_db(app: Application):
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS caravan TEXT NOT NULL DEFAULT '{}'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS materials TEXT NOT NULL DEFAULT '{}'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS mine_job TEXT NOT NULL DEFAULT '{}'")
+        # روی دیتابیس خالی (سرور جدید) این دو جدول باید قبل از خط پایین ساخته شده باشن
+        await c.execute("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        await c.execute("CREATE TABLE IF NOT EXISTS group_msgs (chat_id BIGINT NOT NULL, msg_id BIGINT NOT NULL, user_id BIGINT NOT NULL, name TEXT, username TEXT, text TEXT, ts DOUBLE PRECISION NOT NULL, PRIMARY KEY (chat_id, msg_id))")
         if not await c.fetchval("SELECT 1 FROM bot_settings WHERE key = 'msg_total_seed_v1'"):   # یک‌بار: پیام‌های قبلیِ ثبت‌شده‌ی گروه‌ها شمرده میشه
             await c.execute("UPDATE users u SET msg_total = COALESCE((SELECT count(*) FROM group_msgs g WHERE g.user_id = u.user_id), 0)")
             await c.execute("INSERT INTO bot_settings (key, value) VALUES ('msg_total_seed_v1', '1') ON CONFLICT (key) DO NOTHING")
