@@ -25252,7 +25252,12 @@ def _cz_stats_image(name: str, d: dict, emo: dict | None = None) -> bytes:
         t = y / H
         px.line((0, y, W, y), fill=(int(18 + 22 * t), int(20 + 10 * t), int(38 + 40 * t)))
     d_ = ImageDraw.Draw(img)
-    extra = {"direction": "rtl"} if _fa_text("x") == "x" else {}
+    try:
+        from PIL import features as _pf_cz
+        _raqm_cz = bool(_pf_cz.check("raqm"))
+    except Exception:
+        _raqm_cz = False
+    extra = {"direction": "rtl"} if _raqm_cz else {}
 
     def txt(xy, text, size, color, anchor="mm"):
         sw = 2 if size >= 40 else 1
@@ -25319,6 +25324,17 @@ def _cz_stats_image(name: str, d: dict, emo: dict | None = None) -> bytes:
 
 
 async def cz_stats_cb(q, uid: int, context):
+    try:
+        await _cz_stats_cb_impl(q, uid, context)
+    except Exception:
+        log.warning("casino stats failed", exc_info=True)
+        try:
+            await q.answer("خطا در ساخت آمار؛ دوباره امتحان کن.", show_alert=True)
+        except Exception:
+            pass
+
+
+async def _cz_stats_cb_impl(q, uid: int, context):
     user = q.from_user
     d = await cz_stats_get(user.id, in_game=user.id in _busy(context))
     emo = await _cz_emoji_imgs(context.bot, [CZ_GAME_INFO.get(k, ("", "", ""))[1] for k, _v, _p in _cz_games_list(d)])
