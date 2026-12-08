@@ -948,6 +948,13 @@ async def init_db(app: Application):
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_hug DOUBLE PRECISION NOT NULL DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS jagh_machine BIGINT NOT NULL DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_steal DOUBLE PRECISION NOT NULL DEFAULT 0")
+        for _skc in ("sk_hack", "sk_sec", "sk_force", "sk_charm", "sk_smart"):   # سطح مهارت‌های «ارتقا» (۰ تا ۴)
+            await c.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {_skc} INT NOT NULL DEFAULT 0")
+        for _skc in ("sk_fw_until", "sk_pop_until", "sk_neck_until", "sk_ins_until", "sk_guard_until", "sk_push_end", "sk_push_add"):
+            await c.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {_skc} DOUBLE PRECISION NOT NULL DEFAULT 0")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_guard_uid BIGINT NOT NULL DEFAULT 0")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_again BOOLEAN NOT NULL DEFAULT FALSE")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_cds TEXT NOT NULL DEFAULT '{}'")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spouse_id BIGINT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spy_owned BOOLEAN NOT NULL DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS msg_total BIGINT NOT NULL DEFAULT 0")
@@ -10194,7 +10201,7 @@ async def self_panel_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "powers":
         rows = [[btn("جاسوسی", "primary", icon=SPY_EID, callback_data=f"sp:spy:{uid}"), btn("دزدی", "danger", icon=THEFT_EID, callback_data=f"sp:theft:{uid}")],
                 [btn("هوش", "success", icon=EID_HAND, callback_data=f"sp:hand:{uid}"), btn("🛡 بادیگارد", "primary", callback_data=f"sp:guard:{uid}")],
-                [btn("🧰 تجهیزات", "danger", callback_data=f"eq:home:{uid}")]] + back
+                [btn("🧰 تجهیزات", "danger", callback_data=f"eq:home:{uid}"), btn("⬆️ ارتقا", "success", callback_data=f"sk:home:{uid}")]] + back
         await _sp_edit_text(q, B(f"{POWERS_CE} قدرت‌ها\n\nیکی از قدرت‌هات رو انتخاب کن:"), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows)); return
     if action == "spy":
         row = await get_user(uid)
@@ -11870,10 +11877,10 @@ async def spy_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
             if used >= SPY_DAILY_LIMIT:
                 await msg.reply_text(B(f"سهمیه‌ی امروزت تموم شده. روزانه فقط {SPY_DAILY_LIMIT} بار جاسوسی مجازه؛ فردا دوباره شارژ می‌شه."), parse_mode="HTML"); return True
             await c.execute("UPDATE users SET spy_day=$1, spy_uses=$2 WHERE user_id=$3", day, used+1, user.id)
-            row = await c.fetchrow("SELECT user_id,name,balance,bank_balance,spouse_id,gender,jaghs,work_count,job_level,job_sel,energy FROM users WHERE user_id=$1", target.id)
+            row = await c.fetchrow("SELECT user_id,name,balance,bank_balance,spouse_id,gender,jaghs,work_count,job_level,job_sel,energy,sk_sec FROM users WHERE user_id=$1", target.id)
             if not row:
                 await c.execute("INSERT INTO users(user_id,name) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING", target.id, target.full_name)
-                row = await c.fetchrow("SELECT user_id,name,balance,bank_balance,spouse_id,gender,jaghs,work_count,job_level,job_sel,energy FROM users WHERE user_id=$1", target.id)
+                row = await c.fetchrow("SELECT user_id,name,balance,bank_balance,spouse_id,gender,jaghs,work_count,job_level,job_sel,energy,sk_sec FROM users WHERE user_id=$1", target.id)
             spouse = await c.fetchrow("SELECT name FROM users WHERE user_id=$1", row["spouse_id"]) if row["spouse_id"] else None
             acts = await c.fetchrow("SELECT (SELECT count(*) FROM group_msgs WHERE user_id=$1) AS messages, (SELECT count(*) FROM cars WHERE user_id=$1) AS cars, (SELECT count(*) FROM user_house WHERE user_id=$1) AS homes, (SELECT count(*) FROM robbery_state WHERE user_id=$1) AS robberies", target.id)
     job = current_job(row["gender"], int(row["jaghs"] or 0), int(row["work_count"] or 0), _jsel(row)) if row["gender"] in JOBS else None
@@ -11886,6 +11893,10 @@ async def spy_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
               f"💰 دارایی کل: <b>{int(row['balance'] or 0)+int(row['bank_balance'] or 0):,} تومان</b>\n"
               f"💍 وضعیت: <b>{marital}</b>\n💼 شغل: <b>{html.escape(job_name)}</b>\n⚡ انرژی: <b>{float(row['energy'] or 0):g}</b>\n\n"
               f"📋 <b>فعالیت‌ها</b>\n{activity}\n\nاستفاده‌ی باقی‌مانده‌ی امروز: <b>{remaining} از {SPY_DAILY_LIMIT}</b>")
+    if int(row["sk_sec"] or 0) >= 1:   # «قفل» مسیر امنیت: جاسوسی فقط حال و شغل رو می‌بینه
+        report = (f"{SPY_CE} <b>گزارش جاسوسی</b>\nهدف: {_ulink(target.id,target.full_name)}\n\n"
+                  f"💼 شغل: <b>{html.escape(job_name)}</b>\n⚡ انرژی: <b>{float(row['energy'] or 0):g}</b>\n\n"
+                  f"🔒 قفل داره؛ بقیه‌ی اطلاعاتش پنهانه.\n\nاستفاده‌ی باقی‌مانده‌ی امروز: <b>{remaining} از {SPY_DAILY_LIMIT}</b>")
     await msg.reply_text(report, parse_mode="HTML"); return True
 
 
@@ -22473,6 +22484,7 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(text) >= 2 and _tm - _TASK_MSG_TS.get(user.id, 0) >= 15:
         _TASK_MSG_TS[user.id] = _tm
         await task_event(context.bot, msg.chat_id, user.id, "msg", name=user.full_name)
+    _sk_note_talk(msg.chat_id, user.id)
     if await event_text(update, context, text):
         return
     if await boss_text(update, context, text):
@@ -22480,6 +22492,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await spy_text(update, context, text):
         return
     if await bodyguard_text(update, context, text):
+        return
+    if await skills_text(update, context, text):   # ارتقا: «ارتقا» | «جینگو جاسوسی/دزدی/فایروال/مشت/...»
         return
     if await exchange_text(update, context, text):   # بورس/صرافی: «جینگو بورس» | «جینگو خرید طلا 1 میلیون»
         return
@@ -32310,6 +32324,8 @@ def _is_bot_text_command(text: str) -> bool:
     if raw.startswith("/"):
         return True
     key = _word_key(raw)
+    if key in SK_CMD_KEYS:
+        return True
     exact = {
         ME_WORD, "تسک", "تسکها", "تسکروزانه", "تسکهفتگی", "tasks",
         "خودمایناروببین", "خودم", "پنلمن", "پنلشخصی", "دست", "بانک",
@@ -33574,7 +33590,7 @@ async def theft_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: s
     outcome, amount, left = "ok", 0, 0.0
     async with pool.acquire() as c:
         async with c.transaction():
-            rows = await c.fetch("SELECT user_id, balance, last_steal, bg_active, bg_last, pets_owned, pet_active, pet_t_guard FROM users WHERE user_id = ANY($1::bigint[]) ORDER BY user_id FOR UPDATE", [user.id, target.id])
+            rows = await c.fetch("SELECT user_id, balance, last_steal, bg_active, bg_last, pets_owned, pet_active, pet_t_guard, sk_fw_until, sk_ins_until FROM users WHERE user_id = ANY($1::bigint[]) ORDER BY user_id FOR UPDATE", [user.id, target.id])
             by = {int(r["user_id"]): r for r in rows}
             left = THEFT_COOLDOWN - (now - float(by[user.id]["last_steal"] or 0))
             pocket = int(by[target.id]["balance"] or 0)
@@ -33582,6 +33598,9 @@ async def theft_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: s
                 outcome = "cool"
             elif pocket < THEFT_MIN:
                 outcome = "poor"
+            elif float(by[target.id]["sk_fw_until"] or 0) > now:
+                outcome = "fw"      # فایروالِ مسیر امنیت: دزدی رد میشه؛ دزد هم کولداونش می‌خوره
+                await c.execute("UPDATE users SET last_steal=$1 WHERE user_id=$2", now, user.id)
             elif _bg_armed(by[target.id]["bg_active"], by[target.id]["bg_last"], now):
                 outcome = "guard"   # بادیگارد یک دزدی رو می‌گیره و مصرف میشه؛ دزد هم کولداونش می‌خوره
                 await c.execute("UPDATE users SET bg_active=FALSE WHERE user_id=$1", target.id)
@@ -33594,6 +33613,11 @@ async def theft_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: s
                 amount = min(random.randint(THEFT_MIN, THEFT_MAX), pocket)
                 await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", amount, target.id)
                 await c.execute("UPDATE users SET balance=balance+$1, last_steal=$2 WHERE user_id=$3", amount, now, user.id)
+                if float(by[target.id]["sk_ins_until"] or 0) > now:   # بیمه‌ی مسیر امنیت: غنیمت از جیب خود دزد پس گرفته میشه
+                    back = min(amount, int(by[user.id]["balance"] or 0) + amount)
+                    await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", back, user.id)
+                    await c.execute("UPDATE users SET balance=balance+$1, sk_ins_until=0 WHERE user_id=$2", back, target.id)
+                    outcome = "ins"
     if outcome == "cool":
         await msg.reply_text(B(f"{THEFT_CE} هنوز نمی‌تونی دزدی کنی؛ {_duration_fa(int(left) + 1)} دیگه صبر کن."), parse_mode="HTML", reply_parameters=rp)
     elif outcome == "poor":
@@ -33603,6 +33627,12 @@ async def theft_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: s
                              parse_mode="HTML", reply_parameters=rp)
     elif outcome == "cat":
         await msg.reply_text(B(f"🐱 گربه‌ی {_ulink(target.id, target.full_name)} وسط دزدیِ {_ulink(user.id, user.full_name)} پرید و با چنگ و فس‌فس فراریش داد! 🛡"),
+                             parse_mode="HTML", reply_parameters=rp)
+    elif outcome == "fw":
+        await msg.reply_text(B(f"{THEFT_CE} فایروال {_ulink(target.id, target.full_name)} روشنه؛ دزدی {_ulink(user.id, user.full_name)} رد شد!"),
+                             parse_mode="HTML", reply_parameters=rp)
+    elif outcome == "ins":
+        await msg.reply_text(B(f"{THEFT_CE} {_ulink(user.id, user.full_name)} {amount:,} تومن از {_ulink(target.id, target.full_name)} دزدید؛ ولی بیمه‌ی اون فعال بود و همه‌اش از جیب خودِ دزد برگشت!"),
                              parse_mode="HTML", reply_parameters=rp)
     else:
         await msg.reply_text(B(f"{THEFT_CE} {_ulink(user.id, user.full_name)} از جیب {_ulink(target.id, target.full_name)} {amount:,} تومن دزدید!"),
@@ -38968,6 +38998,945 @@ async def migrate_db_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text(("❌ انتقال انجام نشد و دیتابیس جدید دست‌نخورده موند؛ ربات دوباره روشن شد.\n" + str(e)[:600]).replace(new_url, "***"))
 
 
+# ═════════════════════ ارتقا: ۵ مسیر مهارتی (هکری، امنیت، زور، جذبه، زرنگی) ═════════════════════
+# هر مسیر ۴ سطح داره و هر سطح یه مهارت تازه باز می‌کنه. دستورها: «جینگو <اسم مهارت>» (↩️ = ریپلای روی پیام طرف).
+# قیمت‌ها از جیب کم میشن و هر سطح یه حداقل «سطح حساب» (msg_level) می‌خواد؛ همه‌ی عددها همین‌جا قابل تغییره.
+SK_MAX = 4
+SK_PRICES = [2_000_000, 6_000_000, 15_000_000, 40_000_000]   # قیمت سطح ۱ تا ۴ (از جیب)
+SK_LEVEL_REQ = [2, 4, 6, 8]                                   # حداقل سطح حساب برای خرید سطح ۱ تا ۴
+SK_ORDER = ("hack", "sec", "force", "charm", "smart")
+SK_COL = {"hack": "sk_hack", "sec": "sk_sec", "force": "sk_force", "charm": "sk_charm", "smart": "sk_smart"}
+SK_ARROW = "↩️"
+SK_FALLBACK = {"hack": "💻", "sec": "🛡", "force": "✊", "charm": "💘", "smart": "⚡"}
+SK_PATHS = {
+    "hack": {"name": "هکری", "eid": "6021648048545865582", "sub": "پول جیب بقیه، از دور", "skills": [
+        ("جاسوسی", "همه‌ی آمار یکی، و اینکه چه دفاعی روشن داره", True),
+        ("ردیابی", "شیفتش کِی می‌رسه، فایروالش تا کِی روشنه", True),
+        ("دزدی", "۸٪ جیبش، شانس ۷۵٪. خبردار می‌شه و می‌تونه تلافی کنه", True),
+        ("تخلیه", "۲۰٪ جیب یکی که پولداره. روزی یکبار، و کل اتاق می‌فهمه", True)]},
+    "sec": {"name": "امنیت", "eid": "6021613491239002293", "sub": "محافظت، فعال و مدتدار", "skills": [
+        ("قفل", "جاسوسی روی تو فقط حال و شغل می‌بینه", False),
+        ("فایروال", "هر دزدی و تخلیه‌ای روی تو رد می‌شه", False),
+        ("تله", "دزدی که ناکام بمونه ۵٪ جیب خودشو به تو می‌ده و اسمش می‌ره تو اتاق", False),
+        ("بیمه", "دزدی موفق بعدی، از جیب خود دزد پس گرفته می‌شه", False)]},
+    "force": {"name": "زور", "eid": "6021801559266959688", "sub": "حال و زمان بقیه، از نزدیک", "skills": [
+        ("مشت", "همون مشت، سخت‌تر و زودتر آماده", True),
+        ("هل", "شیفت بعدیش ۱۰ دقیقه عقب می‌افته", True),
+        ("گردن‌کلفتی", "۲ ساعت هکری بزنتت دوبرابر می‌خوره، مشت خودتم دوبرابر می‌بره", False),
+        ("بادیگارد", "۳ ساعت هکری به رفیقت بزنه، از تو مشت می‌خوره", True)]},
+    "charm": {"name": "جذبه", "eid": "6021579372018803597", "sub": "ارادهٔ اتاق", "skills": [
+        ("دلبری", "+۸ حال به اون، +۴ به خودت", True),
+        ("مهمونی", "هرکی این یه ساعت تو اتاق حرف زده +۵ حال", False),
+        ("شفاعت", "حبس یکی که تو بازداشته نصف می‌شه، مجانی", True),
+        ("محبوبیت", "۱۲ ساعت مشت و هل روی تو کار نمی‌کنه", False)]},
+    "smart": {"name": "زرنگی", "eid": "6023983694711102941", "sub": "زمان خودت", "skills": [
+        ("میان‌بر", "کولداون شیفتت صفر می‌شه", False),
+        ("فرار", "از بازداشتگاه می‌زنی بیرون، مجانی", False),
+        ("ردگم‌کنی", "۳۰ تا از تحت‌تعقیبت پاک، و هلی که خوردی باطل", False),
+        ("دوباره", "فعل بعدیت، از هر مسیری، بدون کولداون", False)]},
+}
+
+# ── عددهای بازی (ثانیه / تومن / درصد) ──
+SK_SPY_CD = 300
+SK_TRACK_CD = 300
+SK_HACK_PCT, SK_HACK_CHANCE, SK_HACK_CD = 0.08, 0.75, 2 * 3600
+SK_HACK_MIN_POCKET, SK_HACK_MAX = 500_000, 5_000_000
+SK_EVAC_PCT, SK_EVAC_CD = 0.20, 24 * 3600
+SK_EVAC_MIN_POCKET, SK_EVAC_MAX = 5_000_000, 30_000_000
+SK_TRAP_PCT, SK_TRAP_MAX = 0.05, 2_000_000
+SK_REVENGE_TTL = 1800
+SK_FW_DUR, SK_FW_CD = 5 * 3600, 24 * 3600
+SK_INS_DUR, SK_INS_CD = 24 * 3600, 12 * 3600
+SK_PUNCH_BASE, SK_PUNCH_BASE_CD = 6.0, 1800     # مشت معمولی (برای همه)
+SK_PUNCH_UP, SK_PUNCH_UP_CD = 10.0, 900          # مشت ارتقا‌یافته (زور سطح ۱)
+SK_PUSH_SEC, SK_PUSH_CD = 600, 3600
+SK_NECK_DUR, SK_NECK_CD = 2 * 3600, 12 * 3600
+SK_GUARD_DUR, SK_GUARD_CD = 3 * 3600, 12 * 3600
+SK_FLIRT_OTHER, SK_FLIRT_SELF, SK_FLIRT_CD = 8.0, 4.0, 1800
+SK_PARTY_GAIN, SK_PARTY_CD, SK_PARTY_WINDOW, SK_PARTY_MAX = 5.0, 6 * 3600, 3600, 60
+SK_SHAF_CD = 6 * 3600
+SK_POP_DUR, SK_POP_CD = 12 * 3600, 36 * 3600
+SK_SHORT_CD = 8 * 3600
+SK_ESC_CD = 24 * 3600
+SK_COVER_AMT, SK_COVER_CD = 30, 6 * 3600
+SK_AGAIN_CD = 24 * 3600
+
+SK_PANEL_WORDS = {"ارتقا", "ارتقاء", "ارتقاها", "جینگوارتقا", "جینگوارتقاء", "مهارتها", "جینگومهارتها"}
+SK_CMDS: dict = {}
+for _p in SK_ORDER:
+    for _i, (_n, _d, _r) in enumerate(SK_PATHS[_p]["skills"]):
+        SK_CMDS[_word_key("جینگو" + _n)] = (_p, _i)
+SK_CMD_KEYS = set(SK_CMDS) | SK_PANEL_WORDS
+_SK_TALK: dict = {}   # {chat_id: {user_id: آخرین زمان پیام}} برای «مهمونی»
+
+
+def _sk_note_talk(chat_id: int, uid: int):
+    d = _SK_TALK.setdefault(chat_id, {})
+    now = time.time()
+    d[uid] = now
+    if len(d) > 400:
+        for k in [k for k, t in d.items() if now - t > SK_PARTY_WINDOW]:
+            d.pop(k, None)
+
+
+def _sk_ce(path: str) -> str:
+    return f'<tg-emoji emoji-id="{SK_PATHS[path]["eid"]}">{SK_FALLBACK[path]}</tg-emoji>'
+
+
+def _sk_lv(row, path: str) -> int:
+    try:
+        return max(0, min(SK_MAX, int(row[SK_COL[path]] or 0)))
+    except Exception:
+        return 0
+
+
+def _sk_acct_lv(row) -> int:
+    try:
+        return msg_level(int(row["msg_total"] or 0))
+    except Exception:
+        return 1
+
+
+def _sk_bar(n: int) -> str:
+    n = max(0, min(SK_MAX, int(n)))
+    return "🟧" * n + "⬛" * (SK_MAX - n)
+
+
+def _sk_cds_load(row) -> dict:
+    try:
+        d = json.loads(row["sk_cds"] or "{}")
+    except Exception:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def _sk_gate(row, cds: dict, action: str, now: float):
+    """(ثانیه‌ی باقی‌مونده تا آماده‌شدن، آیا «دوباره» مصرف میشه). «دوباره» کولداون این کار رو نادیده می‌گیره و کولداون جدید هم نمی‌ذاره."""
+    use_again = bool(row["sk_again"]) and action != "again"
+    left = 0.0 if use_again else max(0.0, float(cds.get(action, 0) or 0) - now)
+    return left, use_again
+
+
+async def _sk_save_cd(c, uid: int, cds: dict, action: str, cd: float, now: float, use_again: bool):
+    cds[action] = 0 if use_again else now + cd
+    await c.execute(
+        "UPDATE users SET sk_cds=$1, sk_again = CASE WHEN $3::boolean THEN FALSE ELSE sk_again END WHERE user_id=$2",
+        json.dumps(cds), uid, use_again)
+
+
+def _sk_punch_dmg(force_lv: int) -> float:
+    return SK_PUNCH_UP if int(force_lv or 0) >= 1 else SK_PUNCH_BASE
+
+
+def _sk_fmt_cd(left: float) -> str:
+    return _duration_fa(int(left) + 1)
+
+
+# ───────────────────────── پنل ─────────────────────────
+def _sk_main_text(row) -> str:
+    pocket = int(row["balance"] or 0)
+    lines = [f"⬆️ <b>ارتقا</b> · جیبت <b>{pocket:,}</b> تومن · حساب <b>{_sk_acct_lv(row)}</b>",
+             "هر سطح یه کار تازه بهت می‌ده، به شرطی که سطح حسابت بهش برسه.", ""]
+    for p in SK_ORDER:
+        n = _sk_lv(row, p)
+        tail = "کامله" if n >= SK_MAX else f"{n}/{SK_MAX}"
+        lines.append(f"{_sk_ce(p)} <b>{SK_PATHS[p]['name']}</b> {_sk_bar(n)} {tail}")
+    return "\n".join(lines)
+
+
+def _sk_main_kb(uid: int) -> InlineKeyboardMarkup:
+    def pb(p):
+        return btn(SK_PATHS[p]["name"], None, icon=SK_PATHS[p]["eid"], callback_data=f"sk:p:{uid}:{p}")
+    return InlineKeyboardMarkup([
+        [pb("hack"), pb("sec")], [pb("force"), pb("charm")], [pb("smart")],
+        [btn("بازگشت", "primary", icon=EID_BACK, callback_data=f"sp:home:{uid}")],
+    ])
+
+
+def _sk_part(name: str, active_left: float, cd_left: float) -> str:
+    bits = []
+    if active_left > 0:
+        bits.append(f"{name} روشنه، {_sk_fmt_cd(active_left)}")
+    if cd_left > 0:
+        bits.append(f"{name} {_sk_fmt_cd(cd_left)} دیگه")
+    return " · ".join(bits)
+
+
+def _sk_status_line(p: str, row, now: float) -> str:
+    cds = _sk_cds_load(row)
+
+    def cd(a):
+        return max(0.0, float(cds.get(a, 0) or 0) - now)
+
+    def act(col):
+        return max(0.0, float(row[col] or 0) - now)
+    parts = []
+    if p == "hack":
+        parts.append(_sk_part("تخلیه", 0, cd("evac")))
+    elif p == "sec":
+        parts.append(_sk_part("فایروال", act("sk_fw_until"), cd("fw")))
+        parts.append(_sk_part("بیمه", act("sk_ins_until"), cd("ins")))
+    elif p == "force":
+        parts.append(_sk_part("گردن‌کلفتی", act("sk_neck_until"), cd("neck")))
+        g_active = max(0.0, float(cds.get("guard", 0) or 0) - SK_GUARD_CD + SK_GUARD_DUR - now) if cd("guard") > 0 else 0.0
+        parts.append(_sk_part("بادیگارد", g_active, cd("guard")))
+    elif p == "charm":
+        parts.append(_sk_part("محبوبیت", act("sk_pop_until"), cd("pop")))
+        parts.append(_sk_part("مهمونی", 0, cd("party")))
+    elif p == "smart":
+        parts.append(_sk_part("میان‌بر", 0, cd("short")))
+        parts.append(_sk_part("فرار", 0, cd("esc")))
+        parts.append(_sk_part("ردگم‌کنی", 0, cd("cover")))
+        if row["sk_again"]:
+            parts.append("دوباره آماده‌ست")
+        else:
+            parts.append(_sk_part("دوباره", 0, cd("again")))
+    parts = [x for x in parts if x]
+    return ("⏰ " + " · ".join(parts)) if parts else ""
+
+
+def _sk_path_text(row, p: str, now: float) -> str:
+    d = SK_PATHS[p]
+    n = _sk_lv(row, p)
+    pocket = int(row["balance"] or 0)
+    acct = _sk_acct_lv(row)
+    lines = [f"{_sk_ce(p)} <b>{d['name']}</b> · {d['sub']}",
+             f"سطح <b>{n}</b> از {SK_MAX} · {_sk_bar(n)} · جیبت <b>{pocket:,}</b> تومن", ""]
+    for i, (name, desc, rep) in enumerate(d["skills"]):
+        lvl_no = i + 1
+        mark = "✅" if n >= lvl_no else ("🛒" if n + 1 == lvl_no else "🔒")
+        lines.append(f"{mark} <b>{name}:</b> {desc}" + (f" {SK_ARROW}" if rep else ""))
+        if n + 1 == lvl_no:
+            req = SK_LEVEL_REQ[i]
+            ok = "✅" if acct >= req else "❌"
+            lines.append(f"      ‏قیمت: <b>{SK_PRICES[i]:,}</b> تومن · {ok} حساب {req}+")
+    st = _sk_status_line(p, row, now)
+    if st:
+        lines += ["", st]
+    ex = d["skills"][-1][0]
+    note = f"اسم هر کار رو بنویس، مثلا جینگو {ex}."
+    if any(r for _, _, r in d["skills"]):
+        note += f"\n{SK_ARROW} یعنی اول روی پیام طرف ریپلای کن."
+    lines += ["", f"<blockquote>{note}</blockquote>"]
+    return "\n".join(lines)
+
+
+def _sk_path_kb(row, uid: int, p: str) -> InlineKeyboardMarkup:
+    n = _sk_lv(row, p)
+    rows = []
+    if n < SK_MAX:
+        name = SK_PATHS[p]["skills"][n][0]
+        rows.append([btn(f"{name} • {SK_PRICES[n]:,} تومان", "success", icon=SK_PATHS[p]["eid"],
+                         callback_data=f"sk:buy:{uid}:{p}:{n + 1}")])
+    rows.append([btn("همه‌ی مسیرها", None, callback_data=f"sk:home:{uid}"),
+                 btn("بازگشت", "primary", icon=EID_BACK, callback_data=f"sp:home:{uid}")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _sk_reply(msg, text: str, kb=None):
+    rp = ReplyParameters(message_id=msg.message_id, allow_sending_without_reply=True)
+    try:
+        return await msg.reply_text(text, parse_mode="HTML", reply_markup=kb, reply_parameters=rp)
+    except Exception:
+        log.warning("skill reply failed, retrying plain", exc_info=True)
+    try:
+        return await msg.reply_text(_strip_te(text), parse_mode="HTML", reply_markup=_jagsal_plain_kb(kb), reply_parameters=rp)
+    except Exception:
+        log.exception("skill reply failed")
+        return None
+
+
+async def _sk_edit(q, text: str, kb=None):
+    for t, k in ((text, kb), (_strip_te(text), _jagsal_plain_kb(kb))):
+        try:
+            await _sp_edit_text(q, t, "HTML", k)
+            return
+        except Exception as e:
+            if "not modified" in str(e).lower():
+                return
+            log.warning("skill panel edit failed: %s", e)
+
+
+async def sk_show_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg, user = update.effective_message, update.effective_user
+    await upsert_user(user.id, user.full_name)
+    row = await get_user(user.id)
+    await _sk_reply(msg, _sk_main_text(row), _sk_main_kb(user.id))
+
+
+async def sk_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    parts = (q.data or "").split(":")
+    try:
+        act, uid = parts[1], int(parts[2])
+    except Exception:
+        await q.answer("درخواست نامعتبره.", show_alert=True); return
+    if act == "rv":
+        await _sk_revenge_cb(q, parts); return
+    if q.from_user.id != uid:
+        await q.answer("این پنل برای تو نیست.", show_alert=True); return
+    now = time.time()
+    row = await get_user(uid)
+    if not row:
+        await q.answer("اول یه پیام تو گروه بده.", show_alert=True); return
+    if act == "home":
+        await q.answer()
+        await _sk_edit(q, _sk_main_text(row), _sk_main_kb(uid)); return
+    p = parts[3] if len(parts) > 3 else ""
+    if p not in SK_PATHS:
+        await q.answer("مسیر نامعتبره.", show_alert=True); return
+    if act == "p":
+        await q.answer()
+        await _sk_edit(q, _sk_path_text(row, p, now), _sk_path_kb(row, uid, p)); return
+    if act == "buy":
+        try:
+            lvl = int(parts[4])
+        except Exception:
+            await q.answer("سطح نامعتبره.", show_alert=True); return
+        cur = _sk_lv(row, p)
+        if lvl != cur + 1 or not (1 <= lvl <= SK_MAX):
+            await q.answer("این سطح رو قبلاً گرفتی یا اول باید سطح قبلی رو بخری.", show_alert=True)
+            await _sk_edit(q, _sk_path_text(row, p, now), _sk_path_kb(row, uid, p)); return
+        need = SK_LEVEL_REQ[lvl - 1]
+        if _sk_acct_lv(row) < need:
+            await q.answer(f"برای این سطح باید سطح حسابت حداقل {need} باشه (الان {_sk_acct_lv(row)}).", show_alert=True); return
+        price = SK_PRICES[lvl - 1]
+        col = SK_COL[p]
+        got = await pool.fetchval(
+            f"UPDATE users SET balance = balance - $1, {col} = {col} + 1 "
+            f"WHERE user_id = $2 AND balance >= $1 AND {col} = $3 RETURNING {col}", price, uid, lvl - 1)
+        if got is None:
+            await q.answer(f"پولت کافی نیست؛ {price:,} تومن تو جیبت لازمه.", show_alert=True); return
+        name = SK_PATHS[p]["skills"][lvl - 1][0]
+        await q.answer(f"«{name}» باز شد!", show_alert=True)
+        row = await get_user(uid)
+        await _sk_edit(q, _sk_path_text(row, p, now), _sk_path_kb(row, uid, p)); return
+    await q.answer("درخواست نامعتبره.", show_alert=True)
+
+
+# ───────────────────────── دستورها ─────────────────────────
+async def _sk_target(msg, user, benign: bool = False):
+    t = msg.reply_to_message.from_user if msg.reply_to_message else None
+    if t is None or t.is_bot or t.id == user.id:
+        await _sk_reply(msg, B(f"اول روی پیام یکی ریپلای کن (روی خودت یا ربات نمی‌شه) {SK_ARROW}"))
+        return None
+    if not benign and (t.id in ADMIN_IDS or t.id in OWNER_IDS or t.id in STAFF):
+        await _sk_reply(msg, B("روی حساب‌های پشتیبانی این کار جواب نمی‌ده 🛡"))
+        return None
+    return t
+
+
+async def _sk_ensure(c, t):
+    await c.execute("INSERT INTO users(user_id,name) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING", t.id, t.full_name)
+
+
+async def _sk_lock2(c, a: int, b: int):
+    rows = await c.fetch("SELECT * FROM users WHERE user_id = ANY($1::bigint[]) ORDER BY user_id FOR UPDATE", [a, b])
+    by = {int(r["user_id"]): r for r in rows}
+    return by[a], by[b]
+
+
+def _sk_cool_text(left: float) -> str:
+    return B(f"{HG_CE} هنوز آماده نیست؛ {_sk_fmt_cd(left)} دیگه صبر کن.")
+
+
+async def _sk_spy(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "spy", now)
+            if left > 0:
+                res["cool"] = left
+            else:
+                res["t"] = await c.fetchrow("SELECT * FROM users WHERE user_id=$1", tgt.id)
+                sp = res["t"]["spouse_id"]
+                res["spouse"] = await c.fetchrow("SELECT name FROM users WHERE user_id=$1", sp) if sp else None
+                await _sk_save_cd(c, user.id, cds, "spy", SK_SPY_CD, now, ua)
+    if "cool" in res:
+        await _sk_reply(msg, _sk_cool_text(res["cool"])); return
+    t = res["t"]
+    job = current_job(t["gender"], int(t["jaghs"] or 0), int(t["work_count"] or 0), _jsel(t)) if t["gender"] in JOBS else None
+    job_name = html.escape(job[1]) if job else "بدون شغل"
+    energy = float(t["energy"] or 0)
+    head = f"{_sk_ce('hack')} <b>گزارش هک</b>\nهدف: {_ulink(tgt.id, tgt.full_name)}\n\n"
+    if int(t["sk_sec"] or 0) >= 1:
+        body = (f"⚡ حال: <b>{energy:g}</b>\n💼 شغل: <b>{job_name}</b>\n\n"
+                f"{_sk_ce('sec')} قفل داره؛ بقیه‌ی اطلاعاتش پنهانه.")
+        await _sk_reply(msg, head + body); return
+    pocket, bank = int(t["balance"] or 0), int(t["bank_balance"] or 0)
+    marital = f"متأهل با {html.escape(res['spouse']['name'] or 'همسر')}" if res["spouse"] else "مجرد"
+    defs = []
+    fw = float(t["sk_fw_until"] or 0) - now
+    if fw > 0:
+        defs.append(f"🛡 فایروال روشنه ({_sk_fmt_cd(fw)})")
+    if float(t["sk_ins_until"] or 0) > now:
+        defs.append("📑 بیمه فعاله")
+    if float(t["sk_pop_until"] or 0) > now:
+        defs.append("🌟 محبوبیت روشنه")
+    if float(t["sk_neck_until"] or 0) > now:
+        defs.append("💪 گردن‌کلفتی روشنه")
+    if int(t["sk_guard_uid"] or 0) and float(t["sk_guard_until"] or 0) > now:
+        defs.append("🛡 بادیگارد داره")
+    body = (f"💵 جیب: <b>{pocket:,} تومن</b>\n🏦 بانک: <b>{bank:,} تومن</b>\n💰 کل: <b>{pocket + bank:,} تومن</b>\n"
+            f"💍 وضعیت: <b>{marital}</b>\n💼 شغل: <b>{job_name}</b>\n⚡ حال: <b>{energy:g}</b>\n"
+            f"📈 سطح حساب: <b>{_sk_acct_lv(t)}</b> · شیفت‌ها: <b>{int(t['work_count'] or 0):,}</b>\n\n"
+            f"<b>دفاع‌ها</b>\n" + ("\n".join(defs) if defs else "هیچ دفاعی روشن نیست ✅"))
+    await _sk_reply(msg, head + body)
+
+
+async def _sk_track(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "track", now)
+            if left > 0:
+                res["cool"] = left
+            else:
+                res["t"] = await c.fetchrow("SELECT last_shift, sk_fw_until FROM users WHERE user_id=$1", tgt.id)
+                await _sk_save_cd(c, user.id, cds, "track", SK_TRACK_CD, now, ua)
+    if "cool" in res:
+        await _sk_reply(msg, _sk_cool_text(res["cool"])); return
+    t = res["t"]
+    shift_left = float(t["last_shift"] or 0) + SHIFT_COOLDOWN - now
+    fw_left = float(t["sk_fw_until"] or 0) - now
+    shift_txt = f"تا {_sk_fmt_cd(shift_left)} دیگه" if shift_left > 0 else "الان آماده‌ست"
+    fw_txt = f"تا {_sk_fmt_cd(fw_left)} دیگه روشنه" if fw_left > 0 else "خاموشه"
+    await _sk_reply(msg, B(f"{_sk_ce('hack')} ردیابی {_ulink(tgt.id, tgt.full_name)}") +
+                    f"\n\n⏳ شیفتش: <b>{shift_txt}</b>\n🛡 فایروالش: <b>{fw_txt}</b>")
+
+
+async def _sk_punish(c, th, victim_id: int, hacker_id: int, now: float):
+    """گردن‌کلفتیِ قربانی و بادیگارد: هکر مشت می‌خوره (از حالش کم میشه). برمی‌گردونه [(آیدی مشت‌زن, مقدار)]."""
+    out = []
+    if float(th["sk_neck_until"] or 0) > now:
+        out.append((victim_id, _sk_punch_dmg(int(th["sk_force"] or 0)) * 2))
+    gid = int(th["sk_guard_uid"] or 0)
+    if gid and gid != hacker_id and float(th["sk_guard_until"] or 0) > now:
+        g = await c.fetchrow("SELECT sk_force, sk_neck_until FROM users WHERE user_id=$1", gid)
+        if g:
+            dmg = _sk_punch_dmg(int(g["sk_force"] or 0))
+            if float(g["sk_neck_until"] or 0) > now:
+                dmg *= 2
+            out.append((gid, dmg))
+    total = sum(d for _, d in out)
+    if total > 0:
+        await c.execute("UPDATE users SET energy = GREATEST(0, energy - $1::double precision) WHERE user_id=$2", total, hacker_id)
+    return out
+
+
+async def _sk_hack_attack(update, context, now, theft: bool):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user)
+    if tgt is None:
+        return
+    if await _heist_jail_left(user.id) > 0:
+        await _sk_reply(msg, B(f"{HG_CE} تو بازداشتی و نمی‌تونی هک کنی.")); return
+    action, cd = ("hack", SK_HACK_CD) if theft else ("evac", SK_EVAC_CD)
+    min_pocket = SK_HACK_MIN_POCKET if theft else SK_EVAC_MIN_POCKET
+    res = {"o": "ok", "amount": 0, "left": 0.0, "pun": [], "refund": 0, "fee": 0}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me, th = await _sk_lock2(c, user.id, tgt.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, action, now)
+            pocket = int(th["balance"] or 0)
+            if left > 0:
+                res["o"], res["left"] = "cool", left
+            elif pocket < min_pocket:
+                res["o"] = "poor"
+            else:
+                await _sk_save_cd(c, user.id, cds, action, cd, now, ua)
+                if float(th["sk_fw_until"] or 0) > now:
+                    res["o"] = "fw"
+                else:
+                    res["pun"] = await _sk_punish(c, th, tgt.id, user.id, now)
+                    if theft and random.random() >= SK_HACK_CHANCE:
+                        res["o"] = "fail"
+                        if int(th["sk_sec"] or 0) >= 3:
+                            fee = min(int(int(me["balance"] or 0) * SK_TRAP_PCT), SK_TRAP_MAX)
+                            if fee > 0:
+                                await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", fee, user.id)
+                                await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", fee, tgt.id)
+                            res["o"], res["fee"] = "trap", fee
+                    else:
+                        pct, cap = (SK_HACK_PCT, SK_HACK_MAX) if theft else (SK_EVAC_PCT, SK_EVAC_MAX)
+                        amount = max(1, min(int(pocket * pct), cap))
+                        await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", amount, tgt.id)
+                        await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", amount, user.id)
+                        res["amount"] = amount
+                        if theft and float(th["sk_ins_until"] or 0) > now:
+                            back = min(amount, int(me["balance"] or 0) + amount)
+                            await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", back, user.id)
+                            await c.execute("UPDATE users SET balance=balance+$1, sk_ins_until=0 WHERE user_id=$2", back, tgt.id)
+                            res["o"], res["refund"] = "ins", back
+            names = {}
+            for pid, _ in res["pun"]:
+                if pid != tgt.id:
+                    names[pid] = await c.fetchval("SELECT name FROM users WHERE user_id=$1", pid)
+    o = res["o"]
+    hk, vt = _ulink(user.id, user.full_name), _ulink(tgt.id, tgt.full_name)
+    icon = _sk_ce("hack")
+    verb = "هک" if theft else "تخلیه"
+    if o == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if o == "poor":
+        await _sk_reply(msg, B(f"{icon} جیب {vt} اونقدر پول نداره (حداقل {min_pocket:,} تومن)."), None); return
+    kb = None
+    if o == "fw":
+        text = B(f"{_sk_ce('sec')} فایروال {vt} روشنه؛ {verb} {hk} رد شد!")
+    elif o == "fail":
+        text = B(f"{icon} هک {hk} روی {vt} ناکام موند!")
+    elif o == "trap":
+        text = B(f"{_sk_ce('sec')} هک {hk} ناکام موند و تله‌ی {vt} فعال شد؛ {res['fee']:,} تومن از جیب {hk} رفت تو جیب {vt}! همه‌ی اتاق فهمید 😈")
+    elif o == "ins":
+        text = B(f"{icon} {hk} {res['amount']:,} تومن از {vt} هک کرد؛ ولی بیمه‌ی {vt} فعال بود و {res['refund']:,} تومن از جیب خودِ {hk} برگشت!")
+    else:
+        if theft:
+            text = B(f"{icon} {hk} از جیب {vt} {res['amount']:,} تومن هک کرد!") + f"\n{vt} خبردار شد و می‌تونه تلافی کنه."
+        else:
+            text = B(f"{icon} تخلیه! {hk} {res['amount']:,} تومن (۲۰٪ جیب) از {vt} تخلیه کرد و همه‌ی اتاق فهمید!")
+        kb = InlineKeyboardMarkup([[btn("تلافی کن", "danger", callback_data=f"sk:rv:{tgt.id}:{user.id}:{int(now) + SK_REVENGE_TTL}")]])
+    for pid, dmg in res["pun"]:
+        if pid == tgt.id:
+            text += f"\n💪 گردن‌کلفتیِ {vt} هکر رو {dmg:g} حال زمین زد!"
+        else:
+            text += f"\n🛡 بادیگارد {_ulink(pid, names.get(pid) or 'کاربر')} مشت زد و {dmg:g} حال از {hk} کم شد!"
+    await _sk_reply(msg, text, kb)
+
+
+async def _sk_revenge_cb(q, parts):
+    try:
+        victim, thief, exp = int(parts[2]), int(parts[3]), int(parts[4])
+    except Exception:
+        await q.answer("درخواست نامعتبره.", show_alert=True); return
+    if q.from_user.id != victim:
+        await q.answer("تلافی فقط برای کسیه که هک شده.", show_alert=True); return
+    now = time.time()
+    if now > exp:
+        await q.answer("وقت تلافی تموم شده.", show_alert=True); return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me, th = await _sk_lock2(c, victim, thief)
+            cds = _sk_cds_load(me)
+            key = f"rv:{thief}"
+            if int(cds.get(key, 0) or 0) == exp:
+                res["o"] = "used"
+            elif int(th["balance"] or 0) < SK_HACK_MIN_POCKET:
+                res["o"] = "poor"
+            else:
+                amount = max(1, min(int(int(th["balance"] or 0) * SK_HACK_PCT), SK_HACK_MAX))
+                await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", amount, thief)
+                await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", amount, victim)
+                cds[key] = exp
+                await c.execute("UPDATE users SET sk_cds=$1 WHERE user_id=$2", json.dumps(cds), victim)
+                res = {"o": "ok", "amount": amount, "thief_name": th["name"], "victim_name": me["name"]}
+    if res["o"] == "used":
+        await q.answer("قبلاً تلافی کردی.", show_alert=True); return
+    if res["o"] == "poor":
+        await q.answer("جیبش اونقدر پول نداره که تلافی بکنی.", show_alert=True); return
+    await q.answer(f"تلافی شد! {res['amount']:,} تومن گرفتی.", show_alert=True)
+    try:
+        await q.edit_message_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    try:
+        await q.message.reply_text(
+            B(f"{_sk_ce('hack')} {_ulink(victim, res['victim_name'])} تلافی کرد و {res['amount']:,} تومن از {_ulink(thief, res['thief_name'])} پس گرفت!"),
+            parse_mode="HTML")
+    except Exception:
+        log.warning("revenge announce failed", exc_info=True)
+
+
+async def _sk_theft(update, context, now):
+    await _sk_hack_attack(update, context, now, True)
+
+
+async def _sk_evac(update, context, now):
+    await _sk_hack_attack(update, context, now, False)
+
+
+async def _sk_passive(update, context, now):
+    msg = update.effective_message
+    await _sk_reply(msg, B(f"{_sk_ce('sec')} این مهارت همیشه فعاله؛ نیازی به دستور نیست."))
+
+
+async def _sk_buff(update, now, *, action: str, col: str, dur: int, cd: int, icon: str, ok_text: str, active_text: str):
+    msg, user = update.effective_message, update.effective_user
+    res = {"o": "ok"}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, action, now)
+            active = float(me[col] or 0) - now
+            if active > 0:
+                res = {"o": "active", "left": active}
+            elif left > 0:
+                res = {"o": "cool", "left": left}
+            else:
+                await c.execute(f"UPDATE users SET {col}=$1 WHERE user_id=$2", now + dur, user.id)
+                await _sk_save_cd(c, user.id, cds, action, cd, now, ua)
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "active":
+        await _sk_reply(msg, B(f"{icon} {active_text} ({_sk_fmt_cd(res['left'])} دیگه)")); return
+    await _sk_reply(msg, B(f"{icon} {ok_text}"))
+
+
+async def _sk_firewall(update, context, now):
+    await _sk_buff(update, now, action="fw", col="sk_fw_until", dur=SK_FW_DUR, cd=SK_FW_CD, icon=_sk_ce("sec"),
+                   ok_text=f"فایروالت روشن شد؛ {_duration_fa(SK_FW_DUR)} هر دزدی و تخلیه‌ای روی تو رد می‌شه.",
+                   active_text="فایروالت همین الان روشنه")
+
+
+async def _sk_insurance(update, context, now):
+    await _sk_buff(update, now, action="ins", col="sk_ins_until", dur=SK_INS_DUR, cd=SK_INS_CD, icon=_sk_ce("sec"),
+                   ok_text="بیمه فعال شد؛ دزدی موفق بعدی از جیب خود دزد پس گرفته می‌شه.",
+                   active_text="بیمه‌ت همین الان فعاله")
+
+
+async def _sk_neck(update, context, now):
+    await _sk_buff(update, now, action="neck", col="sk_neck_until", dur=SK_NECK_DUR, cd=SK_NECK_CD, icon=_sk_ce("force"),
+                   ok_text=f"گردن‌کلفتی روشن شد؛ {_duration_fa(SK_NECK_DUR)} هکری بزنتت دوبرابر می‌خوره و مشتت دوبرابره.",
+                   active_text="گردن‌کلفتیت همین الان روشنه")
+
+
+async def _sk_popular(update, context, now):
+    await _sk_buff(update, now, action="pop", col="sk_pop_until", dur=SK_POP_DUR, cd=SK_POP_CD, icon=_sk_ce("charm"),
+                   ok_text=f"محبوبیتت روشن شد؛ {_duration_fa(SK_POP_DUR)} مشت و هل روی تو کار نمی‌کنه.",
+                   active_text="محبوبیتت همین الان روشنه")
+
+
+async def _sk_punch(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me, th = await _sk_lock2(c, user.id, tgt.id)
+            dmg, cd = (SK_PUNCH_UP, SK_PUNCH_UP_CD) if int(me["sk_force"] or 0) >= 1 else (SK_PUNCH_BASE, SK_PUNCH_BASE_CD)
+            if float(me["sk_neck_until"] or 0) > now:
+                dmg *= 2
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "punch", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif float(th["sk_pop_until"] or 0) > now:
+                res = {"o": "pop"}
+            else:
+                before = float(th["energy"] or 0)
+                after = max(0.0, before - dmg)
+                await c.execute("UPDATE users SET energy=$1 WHERE user_id=$2", after, tgt.id)
+                await _sk_save_cd(c, user.id, cds, "punch", cd, now, ua)
+                res = {"o": "ok", "dmg": before - after}
+    a, b = _ulink(user.id, user.full_name), _ulink(tgt.id, tgt.full_name)
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "pop":
+        await _sk_reply(msg, B(f"{_sk_ce('charm')} {b} محبوبیت روشنه؛ مشت روش کار نمی‌کنه!")); return
+    if res["dmg"] <= 0:
+        await _sk_reply(msg, B(f"{_sk_ce('force')} {a} مشت زد به {b}؛ ولی حالش از قبل صفر بود 😵")); return
+    await _sk_reply(msg, B(f"{_sk_ce('force')} {a} یه مشت حسابی خوابوند تو {b}! {res['dmg']:g} حال ازش کم شد 👊"))
+
+
+async def _sk_push(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me, th = await _sk_lock2(c, user.id, tgt.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "push", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif float(th["sk_pop_until"] or 0) > now:
+                res = {"o": "pop"}
+            else:
+                new_last = max(float(th["last_shift"] or 0), now - SHIFT_COOLDOWN) + SK_PUSH_SEC
+                end = new_last + SHIFT_COOLDOWN
+                add = (float(th["sk_push_add"] or 0) if float(th["sk_push_end"] or 0) > now else 0.0) + SK_PUSH_SEC
+                await c.execute("UPDATE users SET last_shift=$1, sk_push_end=$2, sk_push_add=$3 WHERE user_id=$4", new_last, end, add, tgt.id)
+                await _sk_save_cd(c, user.id, cds, "push", SK_PUSH_CD, now, ua)
+                res = {"o": "ok", "left": end - now}
+    a, b = _ulink(user.id, user.full_name), _ulink(tgt.id, tgt.full_name)
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "pop":
+        await _sk_reply(msg, B(f"{_sk_ce('charm')} {b} محبوبیت روشنه؛ هل روش کار نمی‌کنه!")); return
+    await _sk_reply(msg, B(f"{_sk_ce('force')} {a} {b} رو هل داد! شیفت بعدیش {SK_PUSH_SEC // 60} دقیقه عقب افتاد (الان {_sk_fmt_cd(res['left'])} دیگه)."))
+
+
+async def _sk_guard(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user, benign=True)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me, th = await _sk_lock2(c, user.id, tgt.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "guard", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif float(th["sk_guard_until"] or 0) > now and int(th["sk_guard_uid"] or 0):
+                res = {"o": "has"}
+            else:
+                await c.execute("UPDATE users SET sk_guard_uid=$1, sk_guard_until=$2 WHERE user_id=$3", user.id, now + SK_GUARD_DUR, tgt.id)
+                await _sk_save_cd(c, user.id, cds, "guard", SK_GUARD_CD, now, ua)
+                res = {"o": "ok"}
+    a, b = _ulink(user.id, user.full_name), _ulink(tgt.id, tgt.full_name)
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "has":
+        await _sk_reply(msg, B(f"{_sk_ce('force')} {b} همین الان یه بادیگارد داره.")); return
+    await _sk_reply(msg, B(f"{_sk_ce('force')} {a} بادیگارد {b} شد؛ {_duration_fa(SK_GUARD_DUR)} هرکی بهش هک بزنه از {a} مشت می‌خوره!"))
+
+
+async def _sk_flirt(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user, benign=True)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await _sk_ensure(c, tgt)
+            me, th = await _sk_lock2(c, user.id, tgt.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "flirt", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            else:
+                q = "UPDATE users SET energy = LEAST($1::double precision, energy + $2::double precision) WHERE user_id=$3"
+                await c.execute(q, ENERGY_MAX, SK_FLIRT_OTHER, tgt.id)
+                await c.execute(q, ENERGY_MAX, SK_FLIRT_SELF, user.id)
+                await _sk_save_cd(c, user.id, cds, "flirt", SK_FLIRT_CD, now, ua)
+                res = {"o": "ok"}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    await _sk_reply(msg, B(f"{_sk_ce('charm')} {_ulink(user.id, user.full_name)} با {_ulink(tgt.id, tgt.full_name)} دلبری کرد! +{SK_FLIRT_OTHER:g} حال به اون و +{SK_FLIRT_SELF:g} به خودش 💘"))
+
+
+async def _sk_party(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    talk = _SK_TALK.get(msg.chat_id, {})
+    ids = [u for u, ts in sorted(talk.items(), key=lambda kv: -kv[1]) if now - ts <= SK_PARTY_WINDOW][:SK_PARTY_MAX]
+    if user.id not in ids:
+        ids.append(user.id)
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "party", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            else:
+                await c.execute("UPDATE users SET energy = LEAST($1::double precision, energy + $2::double precision) WHERE user_id = ANY($3::bigint[])",
+                                ENERGY_MAX, SK_PARTY_GAIN, ids)
+                await _sk_save_cd(c, user.id, cds, "party", SK_PARTY_CD, now, ua)
+                res = {"o": "ok"}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    await _sk_reply(msg, B(f"{_sk_ce('charm')} مهمونی راه افتاد! {len(ids)} نفر که این یه ساعت اینجا حرف زدن +{SK_PARTY_GAIN:g} حال گرفتن 🎉"))
+
+
+async def _sk_intercede(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    tgt = await _sk_target(msg, user, benign=True)
+    if tgt is None:
+        return
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "shaf", now)
+            await c.execute("INSERT INTO robbery_profile(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", tgt.id)
+            rp = await c.fetchrow("SELECT arrest_until, heist_jail_until FROM robbery_profile WHERE user_id=$1 FOR UPDATE", tgt.id)
+            la = float(rp["arrest_until"] or 0) - now
+            lh = float(rp["heist_jail_until"] or 0) - now
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif la <= 0 and lh <= 0:
+                res = {"o": "free"}
+            else:
+                na = now + la / 2 if la > 0 else float(rp["arrest_until"] or 0)
+                nh = now + lh / 2 if lh > 0 else float(rp["heist_jail_until"] or 0)
+                await c.execute("UPDATE robbery_profile SET arrest_until=$1, heist_jail_until=$2 WHERE user_id=$3", na, nh, tgt.id)
+                await _sk_save_cd(c, user.id, cds, "shaf", SK_SHAF_CD, now, ua)
+                res = {"o": "ok", "left": max(na - now, nh - now)}
+    a, b = _ulink(user.id, user.full_name), _ulink(tgt.id, tgt.full_name)
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "free":
+        await _sk_reply(msg, B(f"{_sk_ce('charm')} {b} که بازداشت نیست!")); return
+    await _sk_reply(msg, B(f"{_sk_ce('charm')} {a} برای {b} شفاعت کرد؛ حبسش نصف شد و {_sk_fmt_cd(res['left'])} مونده."))
+
+
+async def _sk_shortcut(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "short", now)
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif float(me["last_shift"] or 0) + SHIFT_COOLDOWN <= now:
+                res = {"o": "ready"}
+            else:
+                await c.execute("UPDATE users SET last_shift=0 WHERE user_id=$1", user.id)
+                await _sk_save_cd(c, user.id, cds, "short", SK_SHORT_CD, now, ua)
+                res = {"o": "ok"}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "ready":
+        await _sk_reply(msg, B(f"{_sk_ce('smart')} شیفتت که همین الان آماده‌ست!")); return
+    await _sk_reply(msg, B(f"{_sk_ce('smart')} میان‌بر زدی؛ کولداون شیفتت صفر شد، «شیفت» بنویس!"))
+
+
+async def _sk_escape(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "esc", now)
+            await c.execute("INSERT INTO robbery_profile(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user.id)
+            rp = await c.fetchrow("SELECT arrest_until, heist_jail_until FROM robbery_profile WHERE user_id=$1 FOR UPDATE", user.id)
+            in_custody = float(rp["arrest_until"] or 0) > now or float(rp["heist_jail_until"] or 0) > now
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif not in_custody:
+                res = {"o": "free"}
+            else:
+                await c.execute("UPDATE robbery_profile SET arrest_until=0, heist_jail_until=0 WHERE user_id=$1", user.id)
+                await _sk_save_cd(c, user.id, cds, "esc", SK_ESC_CD, now, ua)
+                res = {"o": "ok"}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "free":
+        await _sk_reply(msg, B(f"{_sk_ce('smart')} تو که بازداشت نیستی!")); return
+    await _sk_reply(msg, B(f"{_sk_ce('smart')} از بازداشتگاه زدی بیرون؛ آزادی، مجانی!"))
+
+
+async def _sk_cover(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, ua = _sk_gate(me, cds, "cover", now)
+            await c.execute("INSERT INTO robbery_profile(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING", user.id)
+            rp = await c.fetchrow("SELECT trace FROM robbery_profile WHERE user_id=$1 FOR UPDATE", user.id)
+            trace = int(rp["trace"] or 0)
+            pushed = float(me["sk_push_end"] or 0) > now and float(me["sk_push_add"] or 0) > 0
+            if left > 0:
+                res = {"o": "cool", "left": left}
+            elif trace <= 0 and not pushed:
+                res = {"o": "clean"}
+            else:
+                cut = min(trace, SK_COVER_AMT)
+                await c.execute("UPDATE robbery_profile SET trace = GREATEST(0, trace - $1) WHERE user_id=$2", SK_COVER_AMT, user.id)
+                if pushed:
+                    await c.execute("UPDATE users SET last_shift = GREATEST(0, last_shift - sk_push_add), sk_push_add=0, sk_push_end=0 WHERE user_id=$1", user.id)
+                await _sk_save_cd(c, user.id, cds, "cover", SK_COVER_CD, now, ua)
+                res = {"o": "ok", "cut": cut, "pushed": pushed}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "clean":
+        await _sk_reply(msg, B(f"{_sk_ce('smart')} ردی پشت سرت نیست و هلی هم نخوردی؛ چیزی برای پاک‌کردن نیست.")); return
+    extra = " و هلی که خوردی باطل شد" if res["pushed"] else ""
+    await _sk_reply(msg, B(f"{_sk_ce('smart')} ردگم‌کنی انجام شد؛ {res['cut']}٪ از رد خلافت پاک شد{extra}."))
+
+
+async def _sk_again(update, context, now):
+    msg, user = update.effective_message, update.effective_user
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            me = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(me)
+            left, _ = _sk_gate(me, cds, "again", now)
+            if me["sk_again"]:
+                res = {"o": "armed"}
+            elif left > 0:
+                res = {"o": "cool", "left": left}
+            else:
+                await c.execute("UPDATE users SET sk_again=TRUE WHERE user_id=$1", user.id)
+                await _sk_save_cd(c, user.id, cds, "again", SK_AGAIN_CD, now, False)
+                res = {"o": "ok"}
+    if res["o"] == "cool":
+        await _sk_reply(msg, _sk_cool_text(res["left"])); return
+    if res["o"] == "armed":
+        await _sk_reply(msg, B(f"{_sk_ce('smart')} «دوباره» از قبل آماده‌ست؛ کار بعدیت بدون کولداونه.")); return
+    await _sk_reply(msg, B(f"{_sk_ce('smart')} «دوباره» آماده شد؛ فعل بعدیت، از هر مسیری، بدون کولداون!"))
+
+
+SK_ACTIONS = {
+    ("hack", 0): _sk_spy, ("hack", 1): _sk_track, ("hack", 2): _sk_theft, ("hack", 3): _sk_evac,
+    ("sec", 0): _sk_passive, ("sec", 1): _sk_firewall, ("sec", 2): _sk_passive, ("sec", 3): _sk_insurance,
+    ("force", 0): _sk_punch, ("force", 1): _sk_push, ("force", 2): _sk_neck, ("force", 3): _sk_guard,
+    ("charm", 0): _sk_flirt, ("charm", 1): _sk_party, ("charm", 2): _sk_intercede, ("charm", 3): _sk_popular,
+    ("smart", 0): _sk_shortcut, ("smart", 1): _sk_escape, ("smart", 2): _sk_cover, ("smart", 3): _sk_again,
+}
+
+
+async def skills_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    """«ارتقا» پنل رو باز می‌کنه؛ «جینگو <مهارت>» هر مهارت رو اجرا می‌کنه."""
+    key = _word_key(text)
+    if key not in SK_CMD_KEYS:
+        return False
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user:
+        return False
+    if key in SK_PANEL_WORDS:
+        await sk_show_panel(update, context)
+        return True
+    path, idx = SK_CMDS[key]
+    await upsert_user(user.id, user.full_name)
+    row = await get_user(user.id)
+    if (path, idx) != ("force", 0) and _sk_lv(row, path) < idx + 1:
+        name = SK_PATHS[path]["skills"][idx][0]
+        await _sk_reply(msg, B(f"{_sk_ce(path)} «{name}» هنوز برات باز نشده؛ بنویس «ارتقا» و سطح {idx + 1} مسیر {SK_PATHS[path]['name']} رو بخر."))
+        return True
+    try:
+        await SK_ACTIONS[(path, idx)](update, context, time.time())
+    except Exception:
+        log.exception("skill %s/%s failed", path, idx)
+        await _sk_reply(msg, B("یه مشکل پیش اومد؛ چند لحظه‌ی دیگه دوباره امتحان کن."))
+    return True
+
+
 def main():
     if os.environ.get("STANDBY") == "1":   # ربات جدید قبل از انتقال: فقط جدول‌ها ساخته میشن، پولینگ شروع نمیشه
         async def _standby():
@@ -39009,6 +39978,7 @@ def main():
     app.add_handler(CallbackQueryHandler(family_tree_page_cb, pattern=r"^fam:tp:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(affair_cb, pattern=r"^af:(divorce|forgive):\d+:\d+:\-?\d+$"))
     app.add_handler(CallbackQueryHandler(heist_cb, pattern=r"^hs:"))
+    app.add_handler(CallbackQueryHandler(sk_cb, pattern=r"^sk:"))
     app.add_handler(CallbackQueryHandler(casino_cb, pattern=r"^cz:"))
     app.add_handler(CallbackQueryHandler(sports_cb, pattern=r"^sg:"))
     app.add_handler(CallbackQueryHandler(wordfinder_cb, pattern=r"^wf:"))
