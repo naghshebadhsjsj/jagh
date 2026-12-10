@@ -8821,6 +8821,7 @@ async def startup(app: Application):
         app.bot_data["energy_task"] = asyncio.create_task(energy_decay_loop())
         app.bot_data["bank_interest_task"] = asyncio.create_task(bank_interest_loop())
         app.bot_data["exchange_task"] = asyncio.create_task(exchange_loop())
+        app.bot_data["backup_task"] = asyncio.create_task(backup_loop())
         try:
             from telegram import MenuButtonDefault, MenuButtonWebApp
             await app.bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
@@ -9941,7 +9942,7 @@ def _custom_bar(section: str, pct: float, cells: int) -> str:
         part = 0 if i == 0 else (2 if i == cells - 1 else 1)
         eid = (fset if i < filled else BAR_EMPTY)[part]
         out.append(f'<tg-emoji emoji-id="{eid}">▫️</tg-emoji>')
-    return "".join(out)
+    return "\u200e" + "".join(out) + "\u200e"   # LRM دو طرف: حتی وسط خط فارسی نوار چپ‌به‌راست و یکپارچه می‌مونه
 
 
 def _panel_bar(section: str, fill_fallback: str, empty_fallback: str, pct: float) -> str:
@@ -22353,6 +22354,9 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # حذف فاصله و کاراکترهای نامرئی (کیبوردهای فارسی گاهی نیم‌فاصله اضافه می‌کنن)
     text = "".join(ch for ch in msg.text if ch not in "\u200c\u200d\u200e\u200f\u200b\ufeff").strip()
     log.info("group text from %s: %r", user.id, msg.text)
+    if _word_key(text) in JG_HELP_KEYS:   # «جینگو کمک» / «جینگو راهنما»
+        await jingo_help(update, context)
+        return
     if _word_key(text) in ("جینگو", "jingo"):   # فقط اسم ربات: منوی بخش‌ها
         await jingo_menu(update, context)
         return
@@ -33488,12 +33492,15 @@ async def profit_collect(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg, user = update.effective_message, update.effective_user
     await upsert_user(user.id, user.full_name)
     rp = ReplyParameters(message_id=msg.message_id, allow_sending_without_reply=True)
+    full = False
     async with pool.acquire() as c:
         async with c.transaction():
             cur = int(await c.fetchval("SELECT jagh_machine FROM users WHERE user_id=$1 FOR UPDATE", user.id) or 0)
             if cur >= JM_MIN:
+                full = cur >= JM_CAP   # انرژی فقط برای برداشتِ نوارِ پر
                 new_bal = await c.fetchval(
-                    "UPDATE users SET balance=balance+$1, jagh_machine=0, energy=LEAST(COALESCE(energy,0)+5, $3::double precision) WHERE user_id=$2 RETURNING balance", cur, user.id, ENERGY_MAX)
+                    "UPDATE users SET balance=balance+$1, jagh_machine=0, energy=LEAST(COALESCE(energy,0)+$4::double precision, $3::double precision) WHERE user_id=$2 RETURNING balance",
+                    cur, user.id, ENERGY_MAX, 5.0 if full else 0.0)
     if cur <= 0:
         await msg.reply_text(B(f"{JM_CE} هیچی توی پروفیتت نیست!"), parse_mode="HTML", reply_parameters=rp)
         return
@@ -33503,9 +33510,10 @@ async def profit_collect(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                f"حداقل {JM_MIN:,} تومن باید توش جمع بشه تا بتونی برداشت کنی."),
                              parse_mode="HTML", reply_parameters=rp)
         return
+    energy_line = f"{ce('energy', 1, '⚡')} نوار پروفیتت پر بود؛ ۵ انرژی هم گرفتی!\n" if full else ""
     await msg.reply_text(B(f"{JM_CE} برداشت از پروفیت انجام شد!\n"
                            f"{MONEY_CE} {cur:,} تومن به کیف پولت اضافه شد.\n"
-                           f"⚡ ۵ انرژی هم گرفتی!\n"
+                           + energy_line +
                            f"👛 موجودی کیف پول: {int(new_bal):,} تومن"),
                          parse_mode="HTML", reply_parameters=rp)
 
@@ -38938,7 +38946,7 @@ def _sk_acct_lv(row) -> int:
 
 def _sk_bar(n: int) -> str:
     n = max(0, min(SK_MAX, int(n)))
-    return _custom_bar("jm", n / SK_MAX * 100, PANEL_BAR_CELLS)
+    return _custom_bar("jm", n / SK_MAX * 100, SK_MAX)
 
 
 def _sk_cds_load(row) -> dict:
@@ -39864,6 +39872,21 @@ async def jg_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await self_panel_cb(update, context)
         return
     await q.answer()
+    if act == "help":
+        pg = 1 if (len(parts) > 3 and parts[3] == "1") else 0
+        lang = lang_of(uid)
+        try:
+            await q.edit_message_text(guide_text(pg, lang), parse_mode="HTML",
+                                      reply_markup=guide_kb(pg, f"jg:close:{uid}", f"jg:help:{uid}:1", f"jg:help:{uid}:0", lang))
+        except Exception:
+            pass
+        return
+    if act == "close":
+        try:
+            await q.message.delete()
+        except Exception:
+            pass
+        return
     if act == "level":
         row = await get_user(uid)
         n = int(row["msg_total"] or 0)
@@ -39883,6 +39906,121 @@ async def jg_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await show_shift(fake, context)
     elif act == "pet":
         await pet_text(fake, context, "پت")
+
+
+# ───────── «جینگو کمک» + بکاپ خودکار دیتابیس ─────────
+JG_HELP_KEYS = {_word_key(x) for x in ("جینگو کمک", "جینگو راهنما", "جینگو help")}
+
+
+async def jingo_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """«جینگو کمک»: همون راهنمای ربات (دو صفحه) با دکمه‌ی صفحه‌ی بعد/قبل."""
+    msg, user = update.effective_message, update.effective_user
+    lang = lang_of(user.id)
+    rp = ReplyParameters(message_id=msg.message_id, allow_sending_without_reply=True)
+    kb = guide_kb(0, f"jg:close:{user.id}", f"jg:help:{user.id}:1", f"jg:help:{user.id}:0", lang)
+    text = guide_text(0, lang)
+    for t in (text, _strip_te(text)):
+        try:
+            await msg.reply_text(t, parse_mode="HTML", reply_parameters=rp, reply_markup=kb)
+            return
+        except Exception:
+            log.warning("jingo help send failed", exc_info=True)
+
+
+BACKUP_EVERY_HOURS = float(os.environ.get("BACKUP_EVERY_HOURS", "6") or 6)
+BACKUP_CHAT_ID = os.environ.get("BACKUP_CHAT_ID", "").strip()   # آیدی کانال/گروه خصوصی؛ خالی = پی‌وی مالک‌ها
+BACKUP_PART_BYTES = 40 * 1024 * 1024                              # حد هر فایل (تلگرام برای بات‌ها ۵۰ مگ)
+
+
+def _bk_default(o):
+    if isinstance(o, (bytes, bytearray, memoryview)):
+        return {"__bytes_hex__": bytes(o).hex()}
+    if hasattr(o, "isoformat"):
+        return o.isoformat()
+    return str(o)
+
+
+async def _backup_build() -> list:
+    """همه‌ی جدول‌های دیتابیس → فایل(های) zip (هر جدول یه jsonl + schema.json). برمی‌گردونه [(اسم فایل، بایت‌ها)]."""
+    import zipfile
+    parts: list = []
+    buf = BytesIO()
+    zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
+
+    def roll():
+        nonlocal buf, zf
+        zf.close()
+        parts.append(buf.getvalue())
+        buf = BytesIO()
+        zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
+
+    async with pool.acquire() as c:
+        tables = [r["tablename"] for r in await c.fetch("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")]
+        cols = await c.fetch("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position")
+        zf.writestr("schema.json", json.dumps([dict(r) for r in cols], ensure_ascii=False))
+        for tb in tables:
+            qtb = '"' + tb.replace('"', '""') + '"'
+            async with c.transaction():
+                with zf.open(f"{tb}.jsonl", "w") as f:
+                    batch = []
+                    async for rec in c.cursor(f"SELECT * FROM {qtb}", prefetch=2000):
+                        batch.append(json.dumps(dict(rec), ensure_ascii=False, default=_bk_default))
+                        if len(batch) >= 2000:
+                            f.write(("\n".join(batch) + "\n").encode("utf-8")); batch = []
+                    if batch:
+                        f.write(("\n".join(batch) + "\n").encode("utf-8"))
+            if buf.tell() > BACKUP_PART_BYTES:
+                roll()
+    zf.close()
+    parts.append(buf.getvalue())
+    stamp = time.strftime("%Y-%m-%d_%H%M", time.gmtime())
+    n = len(parts)
+    return [(f"backup_{stamp}_UTC" + (f"_part{i + 1}of{n}" if n > 1 else "") + ".zip", data) for i, data in enumerate(parts)]
+
+
+async def do_backup(bot, reason: str = "auto") -> int:
+    """بکاپ می‌گیره و می‌فرسته؛ تعداد فایل‌های فرستاده‌شده رو برمی‌گردونه (۰ = خطا)."""
+    try:
+        files = await _backup_build()
+    except Exception:
+        log.exception("backup build failed")
+        for oid in OWNER_IDS:
+            try:
+                await bot.send_message(oid, "⚠️ بکاپ دیتابیس ناموفق بود؛ لاگ Railway رو ببین.")
+            except Exception:
+                pass
+        return 0
+    targets = [int(BACKUP_CHAT_ID)] if BACKUP_CHAT_ID.lstrip("-").isdigit() else list(OWNER_IDS)
+    sent = 0
+    for chat in targets:
+        for name, data in files:
+            try:
+                await bot.send_document(chat, document=data, filename=name,
+                                        caption=f"🗄 بکاپ دیتابیس ({reason}) · {len(data) / 1048576:.1f} مگ")
+                sent += 1
+            except Exception:
+                log.warning("backup send failed to %s", chat, exc_info=True)
+    return sent
+
+
+async def backup_loop():
+    await asyncio.sleep(180)   # بعد از روشن شدن یه کم صبر کن
+    while True:
+        try:
+            if BOT_REF is not None:
+                await do_backup(BOT_REF, "auto")
+        except Exception:
+            log.exception("backup loop error")
+        await asyncio.sleep(max(0.25, BACKUP_EVERY_HOURS) * 3600)
+
+
+async def backup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/backup (فقط مالک‌ها، تو پی‌وی): همین الان بکاپ بگیر و بفرست."""
+    if update.effective_user.id not in OWNER_IDS:
+        return
+    await update.effective_message.reply_text("⏳ دارم بکاپ می‌گیرم...")
+    n = await do_backup(context.bot, "manual")
+    await update.effective_message.reply_text("✅ بکاپ فرستاده شد." if n else "❌ بکاپ فرستاده نشد؛ لاگ رو ببین.")
 
 
 def main():
@@ -39987,6 +40125,7 @@ def main():
     app.add_handler(CallbackQueryHandler(set_jobs_pick, pattern=r"^sj:[mf]$"))
     app.add_handler(CallbackQueryHandler(jobs_reset_pick, pattern=r"^sr:[mfa]$"))
     app.add_handler(CommandHandler("myid", my_id, filters=filters.ChatType.PRIVATE))
+    app.add_handler(CommandHandler("backup", backup_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("eid", emoji_ids, filters=filters.ChatType.PRIVATE))
     app.add_handler(MessageHandler(
         filters.ChatType.PRIVATE & ~filters.COMMAND & (filters.Entity("custom_emoji") | filters.CaptionEntity("custom_emoji")),
