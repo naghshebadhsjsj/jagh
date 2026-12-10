@@ -22353,6 +22353,9 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # حذف فاصله و کاراکترهای نامرئی (کیبوردهای فارسی گاهی نیم‌فاصله اضافه می‌کنن)
     text = "".join(ch for ch in msg.text if ch not in "\u200c\u200d\u200e\u200f\u200b\ufeff").strip()
     log.info("group text from %s: %r", user.id, msg.text)
+    if _word_key(text) in ("جینگو", "jingo"):   # فقط اسم ربات: منوی بخش‌ها
+        await jingo_menu(update, context)
+        return
     _jr = _jingo_plain_rest(text)   # «جینگو بانک» → «بانک»
     if _jr is not None:
         text = _jr
@@ -39823,6 +39826,65 @@ async def skills_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
     return True
 
 
+# ───────── منوی «جینگو» خالی: کارت کاراکتر + گزینه‌ها ─────────
+def _jg_kb(uid: int) -> InlineKeyboardMarkup:
+    def b(text, act, icon=None, style="primary"):
+        return btn(text, style, icon=icon, callback_data=f"jg:{act}:{uid}")
+    return InlineKeyboardMarkup([
+        [b("ماشین", "cars", CARS_BTN_ICON), b("پت", "pet", None, "success")],
+        [b("بانک", "bank", BANK_ICON_ID), b("اسکین‌ها", "special", "5244933196230972438", "success")],
+        [b("رتبه‌بندی", "top", EID_TROPHY, "success"), b("خلاف", "robbery", EID_SWORDS, "danger")],
+        [b("قمار", "casino", DICE_EID), b("پروفایل من", "home", None, "primary")],
+        [b("کار", "shift", None, "success"), b("سطح حساب", "level", EMOJI_IDS.get(("level", 3)), None)],
+    ])
+
+
+async def jingo_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """فقط «جینگو» تو گروه: عکس کاراکتر + دکمه‌ی بخش‌های ربات."""
+    msg, user = update.effective_message, update.effective_user
+    await upsert_user(user.id, user.full_name)
+    row = await get_user(user.id)
+    if not row["gender"]:
+        await ask_gender(update, context)
+        return
+    await send_card(context.bot, msg.chat_id, row, reply_to=msg.message_id, reply_markup=_jg_kb(user.id))
+
+
+async def jg_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    parts = (q.data or "").split(":")
+    try:
+        act, uid = parts[1], int(parts[2])
+    except Exception:
+        await q.answer("درخواست نامعتبره.", show_alert=True); return
+    if q.from_user.id != uid:
+        await q.answer("این منو برای تو نیست؛ خودت «جینگو» بنویس.", show_alert=True); return
+    if act in ("cars", "bank", "special", "robbery", "casino", "home"):   # همون پنل‌های «خودم»
+        object.__setattr__(q, "data", f"sp:{act}:{uid}")
+        await self_panel_cb(update, context)
+        return
+    await q.answer()
+    if act == "level":
+        row = await get_user(uid)
+        n = int(row["msg_total"] or 0)
+        lv = msg_level(n)
+        cur, nxt = msg_level_need(lv), msg_level_need(lv + 1)
+        pct = 0.0 if nxt <= cur else max(0.0, min(100.0, (n - cur) / (nxt - cur) * 100))
+        await q.message.reply_text(
+            B(f"{_sk_up()} سطح حساب: {lv}") + f"\nپیام‌ها: <b>{n:,}</b> از <b>{nxt:,}</b> تا سطح {lv + 1}\n"
+            f"{_panel_bar('level', '🟪', '⬜', pct)} {pct:.0f}٪", parse_mode="HTML")
+        return
+    from types import SimpleNamespace
+    fake = SimpleNamespace(effective_message=q.message, effective_user=q.from_user, effective_chat=q.message.chat,
+                           message=q.message, callback_query=None)
+    if act == "top":
+        await top(fake, context)
+    elif act == "shift":
+        await show_shift(fake, context)
+    elif act == "pet":
+        await pet_text(fake, context, "پت")
+
+
 def main():
     if os.environ.get("STANDBY") == "1":   # ربات جدید قبل از انتقال: فقط جدول‌ها ساخته میشن، پولینگ شروع نمیشه
         async def _standby():
@@ -39865,6 +39927,7 @@ def main():
     app.add_handler(CallbackQueryHandler(affair_cb, pattern=r"^af:(divorce|forgive):\d+:\d+:\-?\d+$"))
     app.add_handler(CallbackQueryHandler(heist_cb, pattern=r"^hs:"))
     app.add_handler(CallbackQueryHandler(sk_cb, pattern=r"^sk:"))
+    app.add_handler(CallbackQueryHandler(jg_cb, pattern=r"^jg:"))
     app.add_handler(CallbackQueryHandler(casino_cb, pattern=r"^cz:"))
     app.add_handler(CallbackQueryHandler(sports_cb, pattern=r"^sg:"))
     app.add_handler(CallbackQueryHandler(wordfinder_cb, pattern=r"^wf:"))
