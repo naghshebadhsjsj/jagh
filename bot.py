@@ -732,9 +732,10 @@ def norm_word(text: str) -> str:
     return text.strip().strip(".!؟?،, ")
 
 
-# سطح کاربر بر اساس تعداد پیام‌هایی که تو گروه‌ها داده؛ بی‌نهایت و سخت: پیام لازم برای سطح L = ۲۵۰ × (L-1)²
-# (سطح ۲=۲۵۰، ۳=۱٬۰۰۰، ۵=۴٬۰۰۰، ۱۰=۲۰٬۲۵۰، ۲۰=۹۰٬۲۵۰ ...). عکس/کاراکتر از سطح ۱۰ به بعد همون آخریه.
-MSG_LEVEL_K = 250
+# سطح کاربر بر اساس تعداد پیام‌هایی که تو گروه‌ها داده؛ بی‌نهایت: پیام لازم برای سطح L = ۱۰۰ × (L-1)²
+# (سطح ۲=۱۰۰، ۳=۴۰۰، ۵=۱٬۶۰۰، ۱۰=۸٬۱۰۰، ۲۰=۳۶٬۱۰۰ ...). عکس/کاراکتر از سطح ۱۰ به بعد همون آخریه.
+# (قبلاً ضریب ۲۵۰ بود و سطح خیلی دیر بالا می‌رفت؛ هر وقت خواستی سریع‌تر/کندتر بشه همین عدد رو عوض کن.)
+MSG_LEVEL_K = 100
 LEVEL_UP_PRIZE = 1000
 
 
@@ -955,6 +956,10 @@ async def init_db(app: Application):
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_guard_uid BIGINT NOT NULL DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_again BOOLEAN NOT NULL DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS sk_cds TEXT NOT NULL DEFAULT '{}'")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS act_kind TEXT NOT NULL DEFAULT ''")      # کارِ کوچولوی در حال انجام (خواب/کنکور/...)
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS act_start DOUBLE PRECISION NOT NULL DEFAULT 0")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS act_until DOUBLE PRECISION NOT NULL DEFAULT 0")
+        await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS act_chat BIGINT NOT NULL DEFAULT 0")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spouse_id BIGINT")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spy_owned BOOLEAN NOT NULL DEFAULT FALSE")
         await c.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS msg_total BIGINT NOT NULL DEFAULT 0")
@@ -8822,6 +8827,7 @@ async def startup(app: Application):
         app.bot_data["bank_interest_task"] = asyncio.create_task(bank_interest_loop())
         app.bot_data["exchange_task"] = asyncio.create_task(exchange_loop())
         app.bot_data["backup_task"] = asyncio.create_task(backup_loop())
+        app.bot_data["act_task"] = asyncio.create_task(act_loop())
         try:
             from telegram import MenuButtonDefault, MenuButtonWebApp
             await app.bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
@@ -22386,6 +22392,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await skills_text(update, context, text):   # ارتقا: «ارتقا» | «جینگو جاسوسی/دزدی/فایروال/مشت/...»
         return
+    if await act_text(update, context, text):      # «جینگو خواب/مسافرت/بیدار»
+        return
     if await exchange_text(update, context, text):   # بورس/صرافی: «جینگو بورس» | «جینگو خرید طلا 1 میلیون»
         return
     if await caravan_text(update, context, text):   # کاروانسرا: «جینگو کاروانسرا» | «کاروان» | «معدن» | «انبار»
@@ -32486,6 +32494,7 @@ def admin_menu_kb(user_id: int | None = None) -> InlineKeyboardMarkup:
     add(("group_msgs", btn("👁 پیام‌های گروه‌ها", "primary", callback_data="ad:gm")))
     add(("giveaway", btn("🎁 قرعه‌کشی", "success", callback_data="ad:gw")),
         ("pay", btn("🎁 تنظیم قیمت گیفت‌ها", "success", callback_data="ad:giftprices")))
+    add(("emoji", btn("📦 پک ایموجی پرمیوم بات", "success", callback_data="ad:emojipack")))
     add(("quiz_add", btn("❓ طرح سوال درسی", "primary", callback_data="ad:qz")),
         ("bet_odds", btn("🎰 ضرایب برد و باخت بت", "primary", callback_data="ad:odds")))
     if not rows:
@@ -32499,7 +32508,7 @@ _ADMIN_ACT_PERM = {
     "gm": "group_msgs", "gl": "group_msgs", "gu0": "group_msgs", "gu": "group_msgs",
     "ban": "ban", "unban": "unban", "task_daily": "task_daily", "task_weekly": "task_weekly",
     "toggle": "bot_toggle", "stats": "stats", "bc": "broadcast", "bcgo": "broadcast", "slist": "staff_list", "gw": "giveaway", "giftprices": "pay", "giftprice": "pay", "qz": "quiz_add",
-    "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds",
+    "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
 }
 
 
@@ -32821,6 +32830,10 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(
             "📮 <b>ساخت پست کانال</b>\n\nمتن پست یا عکس/ویدیو/فایل همراه کپشن رو بفرست.\nکد ایموجی پرمیوم رو به‌صورت عددی داخل متن یا کپشن قرار بده؛ شناسه‌های ۱۵ تا ۲۲ رقمی خودکار به ایموجی پرمیوم تبدیل می‌شن.\n\nبرای لغو بنویس «لغو». مقصد فقط @JinGo_Game هست.",
             parse_mode="HTML", reply_markup=CANCEL_KB)
+    elif act == "emojipack":
+        await q.edit_message_text("⏳ دارم همه‌ی ایموجی‌های پرمیوم ربات رو تو یه پک جمع می‌کنم؛ چند دقیقه طول می‌کشه و لینکش همین‌جا میاد.",
+                                  reply_markup=admin_menu_kb(q.from_user.id))
+        asyncio.create_task(_emoji_pack_job(context.bot, q.message.chat_id, q.from_user.id))
     elif act == "postgo":
         st = context.user_data.get("adm")
         if not st or st.get("act") != "channel_post" or st.get("step") != "confirm" or (not st.get("html") and not st.get("media_type")):
@@ -40021,6 +40034,316 @@ async def backup_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text("⏳ دارم بکاپ می‌گیرم...")
     n = await do_backup(context.bot, "manual")
     await update.effective_message.reply_text("✅ بکاپ فرستاده شد." if n else "❌ بکاپ فرستاده نشد؛ لاگ رو ببین.")
+
+
+# ───────── کارهای کوچولوی جینگو: خواب و مسافرت ─────────
+# «جینگو X» کار رو شروع می‌کنه؛ بعد از تموم شدن خودِ ربات تو همون گروه نتیجه رو می‌فرسته (یا دوباره دستور رو بنویس).
+# عددها همین‌جاست (ثانیه / تومن / انرژی)؛ یه کار تازه هم با اضافه کردن یه ردیف به ACT میاد.
+ACT = {
+    "sleep":  {"name": "خواب",     "dur": 2 * 3600, "cd": 6 * 3600,  "gain": 25.0},                       # +۲۵ انرژی؛ زودتر بیدار شی نسبتی
+    "trip":   {"name": "مسافرت",   "dur": 4 * 3600, "cd": 24 * 3600, "cost": 300_000, "gain": 20.0, "pay": (100_000, 500_000)},
+}
+ACT_CMDS = {_word_key("جینگو" + v["name"]): k for k, v in ACT.items()}
+ACT_WAKE_KEY = _word_key("جینگو بیدار")
+SK_CMD_KEYS |= set(ACT_CMDS) | {ACT_WAKE_KEY}
+
+
+def _act_name(kind: str) -> str:
+    return ACT[kind]["name"]
+
+
+async def _act_settle(c, row, now: float, early: bool = False) -> dict:
+    """کارِ در حال انجام رو تموم می‌کنه، جایزه/هزینه رو اعمال می‌کنه و کولداون می‌ذاره. باید تو تراکنش و با قفلِ ردیف صدا زده بشه."""
+    kind = row["act_kind"]
+    d = ACT[kind]
+    uid = int(row["user_id"])
+    start, until = float(row["act_start"] or 0), float(row["act_until"] or 0)
+    frac = 1.0 if not early else max(0.0, min(1.0, (now - start) / max(1.0, until - start)))
+    res = {"kind": kind, "early": early, "money": 0, "energy": 0.0, "units": 0, "ok": True, "rare": False}
+    if kind == "sleep":
+        res["energy"] = round(d["gain"] * frac, 1)
+    elif kind == "trip":
+        res["energy"] = d["gain"]
+        if random.random() < 0.5:
+            res["money"] = random.randint(*d["pay"])
+    await c.execute(
+        "UPDATE users SET balance=balance+$1, edu_units=edu_units+$2, "
+        "energy=GREATEST(0, LEAST($3::double precision, COALESCE(energy,0)+$4::double precision)), "
+        "act_kind='', act_start=0, act_until=0, act_chat=0 WHERE user_id=$5",
+        int(res["money"]), int(res["units"]), ENERGY_MAX, float(res["energy"]), uid)
+    cds = _sk_cds_load(row)
+    cds["act:" + kind] = now + d["cd"]
+    await c.execute("UPDATE users SET sk_cds=$1 WHERE user_id=$2", json.dumps(cds), uid)
+    return res
+
+
+def _act_result_text(res: dict, who: str) -> str:
+    kind, name = res["kind"], _act_name(res["kind"])
+    en = ce("energy", 1, "⚡")
+    lines = []
+    if kind == "sleep":
+        head = "زودتر بیدار شد" if res["early"] else "از خواب بیدار شد"
+        lines.append(f"{who} {head}!")
+        lines.append(f"{en} +{res['energy']:g} انرژی")
+    elif kind == "trip":
+        lines.append(f"{who} از مسافرت برگشت!")
+        lines.append(f"{en} +{res['energy']:g} انرژی")
+        if res["money"]:
+            lines.append(f"{MONEY_CE} تو راه {res['money']:,} تومن پیدا کرد")
+    return B("\n".join(lines))
+
+
+async def _act_sweep(bot):
+    """هر چند ثانیه: کارهای تموم‌شده رو تسویه و نتیجه رو تو همون گروه اعلام می‌کنه."""
+    now = time.time()
+    outbox = []
+    async with pool.acquire() as c:
+        ids = [int(r["user_id"]) for r in await c.fetch(
+            "SELECT user_id FROM users WHERE act_kind <> '' AND act_until <= $1 ORDER BY act_until LIMIT 40", now)]
+        for uid in ids:
+            async with c.transaction():
+                row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", uid)
+                if not row or not row["act_kind"] or float(row["act_until"] or 0) > now:
+                    continue
+                chat = int(row["act_chat"] or 0)
+                name = row["name"] or "کاربر"
+                res = await _act_settle(c, row, now)
+                if chat:
+                    outbox.append((chat, _act_result_text(res, _ulink(uid, name))))
+    for chat, text in outbox:
+        try:
+            await bot.send_message(chat, text, parse_mode="HTML")
+        except Exception:
+            log.warning("act result send failed", exc_info=True)
+
+
+async def act_loop():
+    await asyncio.sleep(45)
+    while True:
+        try:
+            if BOT_REF is not None:
+                await _act_sweep(BOT_REF)
+        except Exception:
+            log.exception("act loop error")
+        await asyncio.sleep(40)
+
+
+async def act_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    """«جینگو خواب / مسافرت» و «جینگو بیدار»."""
+    key = _word_key(text)
+    kind = ACT_CMDS.get(key)
+    wake = key == ACT_WAKE_KEY
+    if kind is None and not wake:
+        return False
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user:
+        return False
+    await upsert_user(user.id, user.full_name)
+    now = time.time()
+    me = _ulink(user.id, user.full_name)
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cur, until = row["act_kind"] or "", float(row["act_until"] or 0)
+            if wake:
+                if cur == "sleep" and until > now:
+                    res = {"o": "done", "r": await _act_settle(c, row, now, early=True)}
+                else:
+                    res = {"o": "notsleep"}
+            elif cur and until <= now:
+                res = {"o": "done", "r": await _act_settle(c, row, now)}
+            elif cur and cur == kind:
+                res = {"o": "same", "left": until - now}
+            elif cur:
+                res = {"o": "other", "cur": cur, "left": until - now}
+            else:
+                d = ACT[kind]
+                cds = _sk_cds_load(row)
+                cd_left = float(cds.get("act:" + kind, 0) or 0) - now
+                energy = float(row["energy"] or 0)
+                if cd_left > 0:
+                    res = {"o": "cool", "left": cd_left}
+                elif d.get("energy") and energy < d["energy"]:
+                    res = {"o": "tired", "need": d["energy"]}
+                elif d.get("cost") and int(row["balance"] or 0) < d["cost"]:
+                    res = {"o": "poor", "need": d["cost"]}
+                else:
+                    if d.get("cost"):
+                        await c.execute("UPDATE users SET balance=balance-$1 WHERE user_id=$2", d["cost"], user.id)
+                    await c.execute("UPDATE users SET act_kind=$1, act_start=$2, act_until=$3, act_chat=$4 WHERE user_id=$5",
+                                    kind, now, now + d["dur"], msg.chat_id, user.id)
+                    res = {"o": "start"}
+    o = res["o"]
+    if o == "done":
+        await _sk_reply(msg, _act_result_text(res["r"], me))
+    elif o == "notsleep":
+        await _sk_reply(msg, B(f"{HG_CE} تو که خواب نیستی!"))
+    elif o == "same":
+        extra = "\nزودتر می‌خوای بیدار شی؟ بنویس «جینگو بیدار»." if kind == "sleep" else ""
+        await _sk_reply(msg, B(f"{HG_CE} {_act_name(kind)} هنوز تموم نشده؛ {_duration_fa(int(res['left']) + 1)} دیگه مونده.{extra}"))
+    elif o == "other":
+        await _sk_reply(msg, B(f"{HG_CE} الان وسط «{_act_name(res['cur'])}» هستی؛ {_duration_fa(int(res['left']) + 1)} دیگه مونده."))
+    elif o == "cool":
+        await _sk_reply(msg, B(f"{HG_CE} {_act_name(kind)} رو تازه انجام دادی؛ {_duration_fa(int(res['left']) + 1)} دیگه صبر کن."))
+    elif o == "tired":
+        await _sk_reply(msg, B(f"{ce('energy', 1, '⚡')} انرژی‌ت کمه؛ برای {_act_name(kind)} حداقل {res['need']} انرژی لازمه. «جینگو خواب» بزن."))
+    elif o == "poor":
+        await _sk_reply(msg, B(f"{MONEY_CE} برای {_act_name(kind)} {res['need']:,} تومن تو جیبت لازمه."))
+    else:
+        d = ACT[kind]
+        extra = f" ({d['cost']:,} تومن هزینه شد)" if d.get("cost") else ""
+        await _sk_reply(msg, B(f"{HG_CE} {_act_name(kind)} شروع شد؛ {_duration_fa(d['dur'])} دیگه نتیجه رو همین‌جا اعلام می‌کنم.{extra}"))
+    return True
+
+
+# ───────── پک ایموجی پرمیوم بات (دکمه‌ی /admin) ─────────
+# همه‌ی ایموجی‌های پرمیومِ استفاده‌شده تو ربات (از خودِ کد + ایموجی‌هایی که با /setemoji ست شدن) تو یه پک «ایموجی سفارشی» جمع میشن.
+# عنوان پک = @یوزرنیم‌بات؛ لینکِ پک (t.me/addemoji/...) برای پشتیبانی که دکمه رو زده فرستاده میشه.
+EMOJI_PACK_MAX = 200   # سقف ایموجی تو هر پک تلگرام
+
+
+async def _tg_raw(method: str, payload: dict) -> dict:
+    import urllib.request, urllib.error
+
+    def _go():
+        req = urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+                                     data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            try:
+                return json.loads(e.read().decode("utf-8", "replace"))
+            except Exception:
+                return {"ok": False, "description": str(e)}
+    return await asyncio.to_thread(_go)
+
+
+async def _tg_raw_retry(method: str, payload: dict, tries: int = 4) -> dict:
+    for _ in range(tries):
+        r = await _tg_raw(method, payload)
+        wait = (r.get("parameters") or {}).get("retry_after")
+        if r.get("ok") or not wait:
+            return r
+        await asyncio.sleep(min(int(wait) + 1, 60))
+    return r
+
+
+def _bot_emoji_ids() -> list:
+    """همه‌ی شناسه‌های ایموجی پرمیوم تو ربات: عددهای ۱۵ تا ۲۲ رقمیِ کد + ایموجی‌های ست‌شده با /setemoji."""
+    ids = set()
+    try:
+        with open(__file__, encoding="utf-8") as f:
+            ids |= set(re.findall(r"(?<!\d)\d{15,22}(?!\d)", f.read()))
+    except Exception:
+        log.warning("emoji pack: could not read source", exc_info=True)
+    for v in list(EMOJI_IDS.values()):
+        for x in (v if isinstance(v, (list, tuple, set)) else [v]):
+            if str(x).isdigit() and len(str(x)) >= 15:
+                ids.add(str(x))
+    return sorted(ids)
+
+
+async def _fetch_emoji_stickers(bot, ids: list) -> list:
+    """استیکرِ هر ایموجی؛ آیدی‌های نامعتبر ساکت رد میشن."""
+    got, seen = [], set()
+
+    async def part(chunk):
+        try:
+            return list(await bot.get_custom_emoji_stickers(chunk))
+        except Exception:
+            if len(chunk) == 1:
+                return []
+            mid = len(chunk) // 2
+            return await part(chunk[:mid]) + await part(chunk[mid:])
+    for i in range(0, len(ids), 200):
+        for st in await part(ids[i:i + 200]):
+            cid = getattr(st, "custom_emoji_id", None) or st.file_unique_id
+            if cid not in seen:
+                seen.add(cid)
+                got.append(st)
+    return got
+
+
+def _emoji_item(st) -> dict:
+    fmt = "animated" if getattr(st, "is_animated", False) else ("video" if getattr(st, "is_video", False) else "static")
+    return {"sticker": st.file_id, "format": fmt, "emoji_list": [st.emoji or "⭐"]}
+
+
+async def _create_emoji_pack(uid: int, uname: str, stem: str, title: str, items: list):
+    """یه پک می‌سازه (۵۰ تای اول با ساخت، بقیه یکی‌یکی). برمی‌گردونه (اسم پک یا None، تعداد اضافه‌شده، خطا)."""
+    suffix = f"_by_{uname}"
+    name = (stem[:64 - len(suffix)] + suffix)
+    await _tg_raw("deleteStickerSet", {"name": name})   # اگه از قبل ساخته بودیم، تازه‌ش می‌کنیم
+    r = await _tg_raw_retry("createNewStickerSet", {"user_id": uid, "name": name, "title": title[:64],
+                                                    "sticker_type": "custom_emoji", "stickers": items[:50]})
+    if not r.get("ok"):
+        return None, 0, str(r.get("description") or "unknown error")[:200]
+    added = min(len(items), 50)
+    for it in items[50:]:
+        a = await _tg_raw_retry("addStickerToSet", {"user_id": uid, "name": name, "sticker": it})
+        if a.get("ok"):
+            added += 1
+        await asyncio.sleep(0.35)
+    return name, added, None
+
+
+async def _emoji_pack_job(bot, chat_id: int, uid: int):
+    try:
+        me = await bot.get_me()
+        uname = re.sub(r"[^A-Za-z0-9_]", "", me.username or "")
+        if not uname:
+            raise RuntimeError("bot username unavailable")
+        ids = _bot_emoji_ids()
+        stickers = await _fetch_emoji_stickers(bot, ids)
+        if not stickers:
+            await bot.send_message(chat_id, "❌ هیچ ایموجی پرمیومی پیدا نشد.")
+            return
+        items = [_emoji_item(s) for s in stickers]
+        title = f"@{uname}"
+        made, errors = [], []
+
+        async def run(groups):
+            res = []
+            for gi, (label, chunk) in enumerate(groups, 1):
+                stem = f"emoji{label}{gi if len(groups) > 1 else ''}"
+                ttl = title if len(groups) == 1 else f"{title} {gi}"
+                res.append(await _create_emoji_pack(uid, uname, stem, ttl, chunk))
+            return res
+        mixed = [("", items[i:i + EMOJI_PACK_MAX]) for i in range(0, len(items), EMOJI_PACK_MAX)]
+        res = await run(mixed)
+        if res and res[0][0] is None and re.search(r"format|sticker", res[0][2] or "", re.I):
+            # تلگرام قالب‌های مختلف (ثابت/متحرک/ویدیویی) رو تو یه پک قبول نکرد؛ برای هر قالب یه پک می‌سازیم
+            groups = []
+            for fmt in ("static", "animated", "video"):
+                part = [x for x in items if x["format"] == fmt]
+                for i in range(0, len(part), EMOJI_PACK_MAX):
+                    groups.append((f"_{fmt}", part[i:i + EMOJI_PACK_MAX]))
+            res = await run(groups)
+        for name, added, err in res:
+            if name:
+                made.append((name, added))
+            else:
+                errors.append(err)
+        if not made:
+            await bot.send_message(chat_id, "❌ ساخت پک ناموفق بود: " + (errors[0] if errors else "نامشخص"))
+            return
+        lines = [f"✅ پک ایموجی پرمیوم @{uname} ساخته شد: {sum(a for _, a in made)} ایموجی"]
+        lines += [f"https://t.me/addemoji/{n}  ({a} ایموجی)" for n, a in made]
+        skipped = len(ids) - len(stickers)
+        if skipped > 0:
+            lines.append(f"({skipped} شناسه ایموجی معتبر نبود یا پیدا نشد و رد شد)")
+        if errors:
+            lines.append("⚠️ بعضی بخش‌ها ساخته نشد: " + errors[0])
+        await bot.send_message(chat_id, "\n".join(lines), disable_web_page_preview=True)
+    except Exception:
+        log.exception("emoji pack job failed")
+        try:
+            await bot.send_message(chat_id, "❌ ساخت پک ایموجی خطا داد؛ لاگ Railway رو ببین.")
+        except Exception:
+            pass
 
 
 def main():
