@@ -32278,6 +32278,13 @@ def _install_auto_reply():
 
     def _wrap(orig):
         async def _post(self, endpoint, data=None, *a, **kw):
+            async def _call():
+                try:
+                    return await orig(self, endpoint, data, *a, **kw)
+                except telegram.error.BadRequest as e:
+                    if str(endpoint).startswith("editMessage") and "message is not modified" in str(e).lower():
+                        return True   # متن و دکمه‌ها همون قبلین؛ چیزی برای عوض‌کردن نیست
+                    raise
             try:
                 ctx = _REPLY_CTX.get()
                 if ctx and endpoint in _REPLY_SEND_METHODS and isinstance(data, dict):
@@ -32289,13 +32296,13 @@ def _install_auto_reply():
                         _cur = None
                     _fresh = (time.time() - ctx[2]) < 15
                     if not (_cur is ctx[3] or _fresh):
-                        return await orig(self, endpoint, data, *a, **kw)
+                        return await _call()
                     if (data.get("reply_parameters") is None and data.get("reply_to_message_id") is None
                             and str(data.get("chat_id")) == str(ctx[0])):
                         data["reply_parameters"] = {"message_id": int(ctx[1]), "allow_sending_without_reply": True}
             except Exception:
                 log.warning("auto reply failed", exc_info=True)
-            return await orig(self, endpoint, data, *a, **kw)
+            return await _call()
         _post._auto_reply = True
         return _post
 
@@ -32831,6 +32838,9 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📮 <b>ساخت پست کانال</b>\n\nمتن پست یا عکس/ویدیو/فایل همراه کپشن رو بفرست.\nکد ایموجی پرمیوم رو به‌صورت عددی داخل متن یا کپشن قرار بده؛ شناسه‌های ۱۵ تا ۲۲ رقمی خودکار به ایموجی پرمیوم تبدیل می‌شن.\n\nبرای لغو بنویس «لغو». مقصد فقط @JinGo_Game هست.",
             parse_mode="HTML", reply_markup=CANCEL_KB)
     elif act == "emojipack":
+        if _EMOJI_PACK_BUSY:
+            await q.answer("پک داره ساخته می‌شه؛ صبر کن تا لینکش بیاد.", show_alert=True)
+            return
         await q.edit_message_text("⏳ دارم همه‌ی ایموجی‌های پرمیوم ربات رو تو یه پک جمع می‌کنم؛ چند دقیقه طول می‌کشه و لینکش همین‌جا میاد.",
                                   reply_markup=admin_menu_kb(q.from_user.id))
         asyncio.create_task(_emoji_pack_job(context.bot, q.message.chat_id, q.from_user.id))
@@ -40201,6 +40211,7 @@ async def act_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
 # همه‌ی ایموجی‌های پرمیومِ استفاده‌شده تو ربات (از خودِ کد + ایموجی‌هایی که با /setemoji ست شدن) تو یه پک «ایموجی سفارشی» جمع میشن.
 # عنوان پک = @یوزرنیم‌بات؛ لینکِ پک (t.me/addemoji/...) برای پشتیبانی که دکمه رو زده فرستاده میشه.
 EMOJI_PACK_MAX = 200   # سقف ایموجی تو هر پک تلگرام
+_EMOJI_PACK_BUSY = False
 
 
 async def _tg_raw(method: str, payload: dict) -> dict:
@@ -40291,6 +40302,8 @@ async def _create_emoji_pack(uid: int, uname: str, stem: str, title: str, items:
 
 
 async def _emoji_pack_job(bot, chat_id: int, uid: int):
+    global _EMOJI_PACK_BUSY
+    _EMOJI_PACK_BUSY = True
     try:
         me = await bot.get_me()
         uname = re.sub(r"[^A-Za-z0-9_]", "", me.username or "")
@@ -40344,6 +40357,8 @@ async def _emoji_pack_job(bot, chat_id: int, uid: int):
             await bot.send_message(chat_id, "❌ ساخت پک ایموجی خطا داد؛ لاگ Railway رو ببین.")
         except Exception:
             pass
+    finally:
+        _EMOJI_PACK_BUSY = False
 
 
 def main():
