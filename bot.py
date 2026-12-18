@@ -22355,6 +22355,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     if not msg or not msg.text or not user or user.is_bot:
         return
+    if update.edited_message is not None:   # ادیتِ یه پیام (حتی قدیمی) نباید دستورش رو دوباره اجرا کنه
+        return
     if not msg.sender_chat:
         jobtag_touch(context.bot, msg.chat_id, user.id)   # تگ شغل (فقط وقتی ربات ادمین باشه)
     # حذف فاصله و کاراکترهای نامرئی (کیبوردهای فارسی گاهی نیم‌فاصله اضافه می‌کنن)
@@ -22393,6 +22395,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await skills_text(update, context, text):   # ارتقا: «ارتقا» | «جینگو جاسوسی/دزدی/فایروال/مشت/...»
         return
     if await act_text(update, context, text):      # «جینگو خواب/مسافرت/بیدار»
+        return
+    if await faal_text(update, context, text):     # «جینگو فال» (فال حافظ، روزی یه بار)
         return
     if await exchange_text(update, context, text):   # بورس/صرافی: «جینگو بورس» | «جینگو خرید طلا 1 میلیون»
         return
@@ -39963,22 +39967,31 @@ def _bk_default(o):
     return str(o)
 
 
+BACKUP_SKIP_TABLES = {x.strip() for x in os.environ.get("BACKUP_SKIP_TABLES", "group_msgs").split(",") if x.strip()}   # جدول‌های حجیمِ لاگ (بکاپ نمی‌شن)
+
+
+def _bk_write(f, recs: list):
+    """سریال‌سازی + فشرده‌سازیِ یه دسته رکورد؛ تو ترد اجرا میشه تا حلقه‌ی اصلیِ ربات قفل نکنه."""
+    f.write(("\n".join(json.dumps(r, ensure_ascii=False, default=_bk_default) for r in recs) + "\n").encode("utf-8"))
+
+
 async def _backup_build() -> list:
-    """همه‌ی جدول‌های دیتابیس → فایل(های) zip (هر جدول یه jsonl + schema.json). برمی‌گردونه [(اسم فایل، بایت‌ها)]."""
+    """همه‌ی جدول‌های دیتابیس (به‌جز BACKUP_SKIP_TABLES) → فایل(های) zip (هر جدول یه jsonl + schema.json). برمی‌گردونه [(اسم فایل، بایت‌ها)]."""
     import zipfile
     parts: list = []
     buf = BytesIO()
-    zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
+    zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=3)
 
     def roll():
         nonlocal buf, zf
         zf.close()
         parts.append(buf.getvalue())
         buf = BytesIO()
-        zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6)
+        zf = zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=3)
 
     async with pool.acquire() as c:
         tables = [r["tablename"] for r in await c.fetch("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY 1")]
+        tables = [t for t in tables if t not in BACKUP_SKIP_TABLES]
         cols = await c.fetch("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position")
         zf.writestr("schema.json", json.dumps([dict(r) for r in cols], ensure_ascii=False))
         for tb in tables:
@@ -39986,12 +39999,14 @@ async def _backup_build() -> list:
             async with c.transaction():
                 with zf.open(f"{tb}.jsonl", "w") as f:
                     batch = []
-                    async for rec in c.cursor(f"SELECT * FROM {qtb}", prefetch=2000):
-                        batch.append(json.dumps(dict(rec), ensure_ascii=False, default=_bk_default))
-                        if len(batch) >= 2000:
-                            f.write(("\n".join(batch) + "\n").encode("utf-8")); batch = []
+                    async for rec in c.cursor(f"SELECT * FROM {qtb}", prefetch=1000):
+                        batch.append(dict(rec))
+                        if len(batch) >= 1000:
+                            await asyncio.to_thread(_bk_write, f, batch)
+                            batch = []
+                            await asyncio.sleep(0.05)   # به بقیه‌ی کارهای ربات نوبت بده
                     if batch:
-                        f.write(("\n".join(batch) + "\n").encode("utf-8"))
+                        await asyncio.to_thread(_bk_write, f, batch)
             if buf.tell() > BACKUP_PART_BYTES:
                 roll()
     zf.close()
@@ -40027,7 +40042,7 @@ async def do_backup(bot, reason: str = "auto") -> int:
 
 
 async def backup_loop():
-    await asyncio.sleep(180)   # بعد از روشن شدن یه کم صبر کن
+    await asyncio.sleep(900)   # بعد از روشن شدن ۱۵ دقیقه صبر کن (فشار موقع بالا اومدنِ ربات نیاد)
     while True:
         try:
             if BOT_REF is not None:
@@ -40359,6 +40374,88 @@ async def _emoji_pack_job(bot, chat_id: int, uid: int):
             pass
     finally:
         _EMOJI_PACK_BUSY = False
+
+
+# ───────── فال حافظ: «جینگو فال» روزی یه بار (بیت + تعبیر + جایزه‌ی رندوم) ─────────
+# هر ردیف: (مصرع اول، مصرع دوم، تعبیر). بیت‌های بیشتر رو همین‌جا اضافه کن.
+HAFEZ_FAAL = [
+    ("اگر آن ترک شیرازی به دست آرد دل ما را", "به خال هندویش بخشم سمرقند و بخارا را", "عشقی تو راهه که ارزشش از هر ثروتی بیشتره؛ به دلت اعتماد کن."),
+    ("الا یا ایها الساقی ادر کأساً و ناولها", "که عشق آسان نمود اول ولی افتاد مشکل‌ها", "شروع هر کاری آسون به نظر میاد؛ صبور باش، سختی‌ها گذراست."),
+    ("یوسف گم‌گشته باز آید به کنعان غم مخور", "کلبه‌ی احزان شود روزی گلستان غم مخور", "چیزی که از دست دادی برمی‌گرده؛ غصه نخور."),
+    ("ای دل غم‌دیده حالت به شود دل بد مکن", "وین سر شوریده باز آید به سامان غم مخور", "اوضاع رو به بهبوده؛ دلسرد نشو."),
+    ("دوش دیدم که ملایک در میخانه زدند", "گل آدم بسرشتند و به پیمانه زدند", "قراره اتفاق خاصی بیفته؛ به سرنوشتت امیدوار باش."),
+    ("سال‌ها دل طلب جام جم از ما می‌کرد", "وآنچه خود داشت ز بیگانه تمنا می‌کرد", "چیزی که دنبالشی پیش خودته؛ اول تو خودت بگرد."),
+    ("گفتم غم تو دارم گفتا غمت سرآید", "گفتم که ماه من شو گفتا اگر برآید", "غم‌ها تموم می‌شن؛ به آینده امیدوار باش."),
+    ("بر سر آنم که گر ز دست برآید", "دست به کاری زنم که غصه سر آید", "وقت عمله؛ دست به کار شو."),
+    ("مژده‌ای دل که مسیحا نفسی می‌آید", "که ز انفاس خوشش بوی کسی می‌آید", "خبر خوبی تو راهه."),
+    ("بیا تا گل برافشانیم و می در ساغر اندازیم", "فلک را سقف بشکافیم و طرحی نو دراندازیم", "وقت شروع تازه‌ست؛ جرئت کن."),
+    ("صلاح کار کجا و من خراب کجا", "ببین تفاوت ره کز کجاست تا به کجا", "از مسیر درست دور شدی؛ برگرد."),
+    ("دل می‌رود ز دستم صاحب‌دلان خدا را", "دردا که راز پنهان خواهد شد آشکارا", "رازی فاش می‌شه؛ مراقب باش."),
+    ("مرا مهر سیه‌چشمان ز سر بیرون نخواهد شد", "قضای آسمان است این و دیگرگون نخواهد شد", "دلبستگی عمیقی داری؛ باهاش کنار بیا."),
+    ("شاهد آن نیست که موی و میانی دارد", "بنده‌ی طلعت آن باش که آنی دارد", "ظاهر مهم نیست؛ به کسی که «چیزی» داره اعتماد کن."),
+    ("روز وصل دوستداران یاد باد", "یاد باد آن روزگاران یاد باد", "خاطره‌های خوب برمی‌گردن؛ آینده هم خوبه."),
+    ("چو گل گر خرده‌ای داری خدا را صرف عشرت کن", "که قارون را غلط‌ها داد سودای زر اندوزی", "پولت رو فقط جمع نکن؛ خرجِ لذت و آدم‌های خوب هم بکن."),
+    ("هر آن کو خاطر مجموع و یار نازنین دارد", "سعادت همدم او گشت و دولت هم‌نشین دارد", "قدر آرامش و آدم‌های خوب زندگیت رو بدون."),
+    ("دوش وقت سحر از غصه نجاتم دادند", "واندر آن ظلمت شب آب حیاتم دادند", "بعد از سختی، روشنایی میاد."),
+    ("در ازل پرتو حسنت ز تجلی دم زد", "عشق پیدا شد و آتش به همه عالم زد", "اشتیاق بزرگی تو راهه."),
+    ("یاد باد آن‌که ز ما وقت سفر یاد نکرد", "به وداعی دل غم‌دیده‌ی ما شاد نکرد", "کسی که ازش دلخوری، یادته؛ زنگ بزن."),
+    ("ساقیا برخیز و درده جام را", "خاک بر سر کن غم ایام را", "غم رو بذار کنار و امروز رو خوش باش."),
+    ("خوشا شیراز و وضع بی‌مثالش", "خداوندا نگه دار از زوالش", "جایی که هستی برکت داره؛ قدرش رو بدون."),
+]
+FAAL_KEYS = {_word_key(x) for x in ("جینگو فال", "جینگو فال حافظ", "جینگو حافظ", "فال حافظ")}
+SK_CMD_KEYS |= FAAL_KEYS
+YALDA_DAY = "2026-12-21"   # ۳۰ آذر؛ همون روز جایزه‌ی فال دو برابره
+
+
+def _tehran_now():
+    import datetime as _dt
+    return _dt.datetime.utcnow() + _dt.timedelta(hours=3, minutes=30)
+
+
+async def faal_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    if _word_key(text) not in FAAL_KEYS:
+        return False
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user:
+        return False
+    await upsert_user(user.id, user.full_name)
+    now_t = _tehran_now()
+    today = now_t.strftime("%Y-%m-%d")
+    res = {}
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
+            cds = _sk_cds_load(row)
+            if cds.get("faal_day") == today:
+                left = (now_t.replace(hour=0, minute=0, second=0, microsecond=0) + __import__("datetime").timedelta(days=1) - now_t).total_seconds()
+                res = {"o": "done", "left": left}
+            else:
+                beyt = random.choice(HAFEZ_FAAL)
+                roll = random.random()
+                money, energy = 0, 0.0
+                if roll < 0.15:
+                    money = random.randint(500_000, 1_000_000)
+                elif roll < 0.70:
+                    money = random.randint(100_000, 400_000)
+                else:
+                    energy = float(random.randint(6, 12))
+                mult = 2 if today == YALDA_DAY else 1
+                money, energy = money * mult, energy * mult
+                await c.execute(
+                    "UPDATE users SET balance=balance+$1, energy=LEAST($2::double precision, COALESCE(energy,0)+$3::double precision) WHERE user_id=$4",
+                    money, ENERGY_MAX, energy, user.id)
+                cds["faal_day"] = today
+                await c.execute("UPDATE users SET sk_cds=$1 WHERE user_id=$2", json.dumps(cds), user.id)
+                res = {"o": "ok", "beyt": beyt, "money": money, "energy": energy, "mult": mult}
+    if res["o"] == "done":
+        await _sk_reply(msg, B(f"{HG_CE} فالت رو امروز گرفتی؛ {_duration_fa(int(res['left']) + 1)} دیگه فال تازه می‌تونی بگیری."))
+        return True
+    m1, m2, tabir = res["beyt"]
+    reward = f"{MONEY_CE} {res['money']:,} تومن" if res["money"] else f"{ce('energy', 1, '⚡')} +{res['energy']:g} انرژی"
+    extra = "\nشب یلدا جایزه دوبرابره!" if res["mult"] == 2 else ""
+    await _sk_reply(msg, f"<b>فال حافظ {_ulink(user.id, user.full_name)}</b>\n<blockquote>{html.escape(m1)}\n{html.escape(m2)}</blockquote>"
+                         f"— حافظ شیرازی\n\n<b>تعبیر:</b> {html.escape(tabir)}\n\n<b>جایزه:</b> {reward}{extra}")
+    return True
 
 
 def main():
