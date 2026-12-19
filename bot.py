@@ -1179,17 +1179,6 @@ async def init_db(app: Application):
         await c.execute("CREATE TABLE IF NOT EXISTS giveaway_gift_log (gid BIGINT NOT NULL, user_id BIGINT NOT NULL, gift_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'sending', error TEXT NOT NULL DEFAULT '', sent_at DOUBLE PRECISION NOT NULL DEFAULT 0, PRIMARY KEY(gid, user_id))")
         await c.execute("CREATE TABLE IF NOT EXISTS stars_topups (charge_id TEXT PRIMARY KEY, user_id BIGINT NOT NULL, amount INT NOT NULL, created_at DOUBLE PRECISION NOT NULL DEFAULT 0)")
         await c.execute("CREATE TABLE IF NOT EXISTS purchases (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, amount BIGINT NOT NULL, price BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at DOUBLE PRECISION NOT NULL DEFAULT 0, file_id TEXT, reviewer BIGINT, reviewed_at DOUBLE PRECISION)")
-        await c.execute("""CREATE TABLE IF NOT EXISTS gift_prices (
-            item_key TEXT PRIMARY KEY, price BIGINT NOT NULL CHECK(price >= 0), updated_by BIGINT NOT NULL DEFAULT 0,
-            updated_at DOUBLE PRECISION NOT NULL DEFAULT 0)""")
-        await c.execute("""CREATE TABLE IF NOT EXISTS gift_orders (
-            order_id BIGSERIAL PRIMARY KEY, tracking_code TEXT UNIQUE NOT NULL, user_id BIGINT NOT NULL,
-            tier INT NOT NULL, item_key TEXT NOT NULL, item_name TEXT NOT NULL, gift_text TEXT NOT NULL DEFAULT '',
-            recipient_username TEXT NOT NULL, price BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
-            receipt_file_id TEXT, created_at DOUBLE PRECISION NOT NULL, reviewed_by BIGINT, reviewed_at DOUBLE PRECISION)""")
-        await c.execute("CREATE INDEX IF NOT EXISTS gift_orders_user_idx ON gift_orders(user_id, created_at DESC)")
-        await c.execute("ALTER TABLE gift_orders ADD COLUMN IF NOT EXISTS anonymous BOOLEAN NOT NULL DEFAULT FALSE")
-        await c.execute("ALTER TABLE gift_orders ADD COLUMN IF NOT EXISTS msg_refs TEXT NOT NULL DEFAULT '[]'")
         # گالری‌گرام: پروفایل، رسانه، پست، استوری، ری‌اکشن و چت‌روم عمومی
         await c.execute("CREATE TABLE IF NOT EXISTS social_profiles (user_id BIGINT PRIMARY KEY, username TEXT UNIQUE, display_name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', avatar_media_id BIGINT, created_at DOUBLE PRECISION NOT NULL)")
         await c.execute("CREATE TABLE IF NOT EXISTS social_media (media_id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, kind TEXT NOT NULL, data BYTEA NOT NULL, content_type TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL, expires_at DOUBLE PRECISION)")
@@ -1672,74 +1661,13 @@ textarea.inp{min-height:130px;resize:vertical}
 .tw-main.green{background:#16a34a}.tw-main:disabled{background:#3a424b;color:#8a929b}
 .tw-res{margin-bottom:12px}
 
-/* ───── نبرد لاین‌ها ───── */
-#app.lbon #tabs{display:none}
-.lb-screen{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden;background:#070a24;color:#fff;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.lb-top{display:flex;align-items:center;gap:8px;padding:8px 10px 4px;z-index:3}
-.lb-x{border:1px solid #ffffff2e;background:#ffffff14;color:#fff;border-radius:12px;padding:7px 12px;font-weight:800;font-size:13px}
-.lb-opp{flex:1;display:flex;flex-direction:column;align-items:center;line-height:1.3;min-width:0}
-.lb-opp b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.lb-crowns{font-size:12px;opacity:.95;direction:ltr;letter-spacing:.5px}
-.lb-time{min-width:60px;text-align:center;padding:6px 10px;border-radius:12px;background:#ffffff14;border:1px solid #ffffff2e;font-weight:900;font-size:15px;direction:ltr}
-.lb-time.hot{color:#ff6b81;animation:lbpulse .55s infinite alternate}
-.lb-x2{display:none;position:absolute;top:44px;left:50%;transform:translateX(-50%);z-index:4;background:linear-gradient(90deg,#f59e0b,#fde047);color:#3b2300;font-weight:900;font-size:12px;padding:3px 12px;border-radius:12px;animation:lbpulse .5s infinite alternate}
-.lb-x2.on{display:block}
-.lb-stage{position:relative;flex:1;min-height:0}
-.lb-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.lb-bottom{padding:4px 8px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(#070a2400,#070a24 28%)}
-.lb-en{display:flex;align-items:center;gap:8px;margin-bottom:7px;direction:ltr}
-.lb-en .n{font-weight:900;font-size:17px;min-width:46px;text-align:center;color:#e9d5ff}
-.lb-bar{flex:1;height:16px;border-radius:9px;background:#150f45;border:1px solid #6d4bd8;position:relative;overflow:hidden}
-.lb-bar i{position:absolute;inset:0;transform-origin:left center;transform:scaleX(.5);background:linear-gradient(90deg,#7c3aed,#c084fc,#f0abfc);will-change:transform}
-.lb-bar s{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1.5px),#070a24aa calc(10% - 1.5px) 10%)}
-.lb-bar.x2 i{background:linear-gradient(90deg,#f59e0b,#fde047,#fff7ae)}
-.lb-bar.no{animation:lbshake .3s}
-.lb-hand{display:flex;gap:6px;direction:ltr}
-.lb-card{flex:1;min-width:0;position:relative;border-radius:14px;border:2px solid #ffffff30;background:linear-gradient(160deg,#41307f,#191246);padding:3px 2px 4px;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:space-between;height:92px;transition:transform .14s,opacity .14s,border-color .14s,filter .14s;touch-action:none;font-family:inherit;overflow:hidden}
-.lb-card .c{position:absolute;top:3px;right:3px;min-width:21px;height:21px;border-radius:11px;background:linear-gradient(#c084fc,#7c3aed);font-style:normal;font-weight:900;font-size:13px;line-height:21px;text-align:center;box-shadow:0 2px 0 #3b1a8a}
-.lb-card .em{font-size:34px;line-height:46px;margin-top:6px;filter:drop-shadow(0 3px 3px #0008)}
-.lb-card .nm{font-size:10px;font-weight:800;opacity:.95;white-space:nowrap}
-.lb-card .st{font-size:10px;text-decoration:none;opacity:.8;white-space:nowrap}
-.lb-card.sel{transform:translateY(-12px) scale(1.05);border-color:#fde047;filter:brightness(1.18)}
-.lb-card.no{opacity:.5;filter:grayscale(.55)}
-.lb-card.sel.no{opacity:.8}
-.lb-card.in{animation:lbin .32s ease-out}
-.lb-card.bad{animation:lbshake .3s}
-.lb-next{width:46px;flex:none;border-radius:12px;border:2px dashed #ffffff30;background:#ffffff0c;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;gap:2px;opacity:.9}
-.lb-next .em{font-size:22px}
-.lb-ov{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,7,28,.78);animation:lbfade .25s}
-.lb-pan{width:100%;max-width:340px;text-align:center;border-radius:22px;padding:20px 16px;background:linear-gradient(160deg,#2a1d63,#120d38);border:1px solid #ffffff2a;box-shadow:0 18px 50px #000a;animation:lbpanel .4s cubic-bezier(.2,1.3,.4,1)}
-.lb-logo{font-size:54px;line-height:1.1;animation:lbfloat 2s ease-in-out infinite}
-.lb-pan h2{margin:6px 0;font-size:22px}
-.lb-pan p{margin:6px 0 12px;font-size:12.5px;opacity:.85;line-height:1.8}
-.lb-chips{display:flex;gap:6px;margin:8px 0 12px}
-.lb-chip{flex:1;border:1px solid #ffffff30;border-radius:11px;padding:8px 4px;background:#ffffff0d;color:#fff;font-weight:800;font-size:13px;font-family:inherit}
-.lb-chip.on{background:linear-gradient(#a855f7,#6d28d9);border-color:#e9d5ff}
-.lb-stats{display:flex;justify-content:space-around;margin:6px 0 14px;font-size:11px;opacity:.9}
-.lb-stats b{display:block;font-size:17px}
-.lb-go{width:100%;border:0;border-radius:14px;padding:13px;font-weight:900;font-size:16px;color:#fff;background:linear-gradient(#fb7185,#e11d48);box-shadow:0 4px 0 #881337;font-family:inherit}
-.lb-go:active{transform:translateY(3px);box-shadow:0 1px 0 #881337}
-.lb-go.alt{background:linear-gradient(#ffffff26,#ffffff12);box-shadow:0 4px 0 #0006;margin-top:8px}
-.lb-res{font-size:46px;margin:2px 0}
-.lb-score{display:flex;justify-content:center;gap:22px;font-size:20px;font-weight:900;margin:8px 0 14px;direction:ltr}
-@keyframes lbpulse{from{transform:scale(1)}to{transform:scale(1.08)}}
-.lb-x2{animation-name:lbpulse2}
-@keyframes lbpulse2{from{opacity:.85}to{opacity:1}}
-@keyframes lbshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
-@keyframes lbin{from{transform:translateY(40px) scale(.7);opacity:0}to{transform:none;opacity:1}}
-@keyframes lbfade{from{opacity:0}to{opacity:1}}
-@keyframes lbpanel{from{transform:scale(.8) translateY(20px);opacity:0}to{transform:none;opacity:1}}
-@keyframes lbfloat{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-6px) rotate(4deg)}}
-
 </style></head><body>
 <div id="app">
   <div id="views"></div>
   <nav id="tabs">
     <button data-k="games"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M8 10.5v4M6 12.5h4"/><circle cx="15.5" cy="11.5" r=".8" fill="currentColor"/><circle cx="17.8" cy="13.6" r=".8" fill="currentColor"/></svg><span>بازی</span></button>
     <button data-k="store"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span>فروشگاه</span></button>
-    <button data-k="lane"><i>⚔️</i><span>نبرد</span></button>
     <button data-k="home" class="tb-home"><img id="mascotImg" alt=""><span>خانه</span></button>
-    <button data-k="board"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1.5A3 3 0 0 0 7 10.5M17 6h3v1.5a3 3 0 0 1-3 3"/><path d="M12 14v3.5M8.5 20h7"/></svg><span>لیدربرد</span></button>
     <button data-k="myself"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg><span>پروفایل</span></button>
     <button data-k="chats"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5z"/></svg><span>گپ‌ها</span></button>
     <button data-k="users"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 6M18 19a5.5 5.5 0 0 0-2.5-4.6"/></svg><span>کاربران</span></button>
@@ -4421,97 +4349,27 @@ function MyselfScreen(){
 
 function StoreScreen(){
  const root=h('div',{class:'scr'}),box=h('div',{class:'scroll'});
- const seg=h('div',{class:'st-seg'}),body=h('div',{});
- let cat=null,cur='gift';
- const tabsDef=[['gift','⭐ گیفت استارزی'],['money','💰 پول بازی']];
- function drawSeg(){seg.replaceChildren(...tabsDef.map(([k,l])=>h('button',{class:cur===k?'on':'',onclick:()=>{cur=k;drawSeg();render()}},l)))}
+ root.append(h('div',{class:'top row'},backBtn(),h('b',{class:'grow'},'فروشگاه پول بازی')),box);
  async function load(){
-  body.replaceChildren(h('div',{class:'empty'},'در حال دریافت فروشگاه…'));
-  try{cat=await api('/api/social/store/catalog');render()}catch(e){body.replaceChildren(h('div',{class:'empty err'},e.message))}
- }
- function render(){
-  if(!cat)return;
-  if(cur==='gift'){
-   body.replaceChildren(h('div',{class:'st-grid'},...cat.tiers.map(t=>h('button',{class:'st-card t'+t.tier,onclick:()=>openTier(t)},h('div',{class:'big'},'⭐'),h('b',{},'گیفت '+num(t.tier)+' استارزی'),h('small',{},t.price?num(t.price)+' تومان':'قیمت اعلام‌نشده')))));
-  }else{
-   body.replaceChildren(h('div',{class:'st-grid'},...cat.packages.map((p,i)=>h('button',{class:'st-card m'+(i%4),onclick:()=>openMoney(i,p)},h('div',{class:'big'},'💰'),h('b',{},p.title+' پول بازی'),h('small',{},num(p.price)+' تومان')))));
-  }
+  box.replaceChildren(h('div',{class:'empty'},'در حال دریافت فروشگاه…'));
+  try{
+   const cat=await api('/api/social/store/catalog');
+   box.replaceChildren(h('div',{class:'st-grid'},...cat.packages.map((p,i)=>h('button',{class:'st-card m'+(i%4),onclick:()=>openMoney(i,p)},h('div',{class:'big'},'💰'),h('b',{},p.title+' پول بازی'),h('small',{},num(p.price)+' تومان')))));
+  }catch(e){box.replaceChildren(h('div',{class:'empty err'},e.message))}
  }
  function cardBox(card,owner){return h('div',{class:'st-note'},'💳 شماره کارت (برای کپی بزن):',h('div',{style:'margin-top:6px'},h('button',{class:'btn gh',style:'width:100%;direction:ltr;letter-spacing:1px',onclick:()=>copy(card)},card)),owner?h('div',{style:'margin-top:6px'},'👤 به نام: '+owner):null)}
- function receiptPart(){
+ function openMoney(i,p){sheet(p.title+' پول بازی',close=>{
   const fi=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'sfile'});
   const pick=h('button',{class:'btn gh',style:'width:100%;margin-top:8px',onclick:()=>fi.click()},'📸 انتخاب عکس رسید');
   fi.onchange=()=>{pick.textContent=fi.files[0]?('✅ '+fi.files[0].name):'📸 انتخاب عکس رسید'};
-  return {fi,pick};
- }
- async function submit(btn,payload,fi,close){
-  const file=fi.files&&fi.files[0];if(!file)return toast('اول عکس رسید پرداخت رو انتخاب کن.',1);
-  btn.disabled=true;const old=btn.textContent;btn.textContent='در حال ثبت سفارش…';
-  try{const image_data=await imageData(file);const r=await api('/api/social/store/order',Object.assign({image_data},payload));toast(r.message||'سفارش ثبت شد.');close()}
-  catch(e){toast(e.message,1);btn.disabled=false;btn.textContent=old}
- }
- function openTier(t){
-  sheet('گیفت '+num(t.tier)+' استارزی',close=>{
-   const wrap=h('div',{});
-   if(!t.price){wrap.append(h('div',{class:'st-note'},'قیمت این بسته هنوز توسط پشتیبانی ثبت نشده.'));return wrap}
-   wrap.append(h('div',{class:'st-note'},'⭐ قیمت: '+num(t.price)+' تومان'),h('div',{class:'sh-t',style:'margin-top:10px'},'نوع گیفت رو انتخاب کن:'),
-    h('div',{class:'st-items'},...t.items.map(it=>h('button',{class:'st-item',onclick:()=>{close();openGift(t,it)}},h('span',{class:'e'},it.emoji),h('span',{},it.name),h('span',{class:'p'},num(t.price)+' تومان')))));
-   return wrap;
-  });
- }
- function openGift(t,it){
-  sheet(it.emoji+' '+it.name+' · '+num(t.tier)+' استارزی',close=>{
-   let anon=false;
-   const a0=h('button',{class:'st-opt on'},'👤 با اسم خودم'),a1=h('button',{class:'st-opt'},'🕶 ناشناس');
-   a0.onclick=()=>{anon=false;a0.classList.add('on');a1.classList.remove('on')};a1.onclick=()=>{anon=true;a1.classList.add('on');a0.classList.remove('on')};
-   const txt=h('textarea',{class:'inp',style:'min-height:70px',placeholder:'متن همراه گیفت (اختیاری، حداکثر ۲۵۰ حرف)',maxlength:'250'});
-   const rcp=h('input',{class:'inp',dir:'ltr',placeholder:'یوزرنیم گیرنده، مثلاً @username'});
-   const {fi,pick}=receiptPart();
-   const go=h('button',{class:'pb green',onclick:()=>{
-     const u=rcp.value.trim().replace('https://t.me/','').replace(/^@/,'');
-     if(!/^[A-Za-z0-9_]{5,32}$/.test(u))return toast('یوزرنیم گیرنده معتبر نیست (انگلیسی، حداقل ۵ کاراکتر).',1);
-     submit(go,{type:'gift',key:it.key,anonymous:anon,gift_text:txt.value.trim(),recipient:u},fi,close)}},'ثبت سفارش و ارسال برای پشتیبانی');
-   return h('div',{},h('div',{class:'st-note'},'💳 مبلغ سفارش: '+num(t.price)+' تومان'),h('div',{class:'st-row'},a0,a1),txt,rcp,cardBox(cat.gift_card,cat.gift_owner),pick,fi,go);
-  });
- }
- function openMoney(i,p){
-  sheet(p.title+' پول بازی',close=>{
-   const {fi,pick}=receiptPart();
-   const go=h('button',{class:'pb green',onclick:()=>submit(go,{type:'money',index:i},fi,close)},'ثبت سفارش و ارسال برای پشتیبانی');
-   return h('div',{},h('div',{class:'st-note'},'💰 '+p.title+' پول بازی ← '+num(p.price)+' تومان'+'\nبعد از تایید پشتیبانی، پول بازی به حسابت اضافه می‌شه.'),cardBox(cat.buy_card,cat.buy_owner),pick,fi,go);
-  });
- }
- drawSeg();root.append(seg,box);box.append(body);load();return root;
-}
-
-function LeaderboardScreen(){
- const root=h('div',{class:'scr'}),body=h('div',{class:'scroll'});
- root.append(h('div',{class:'top row'},backBtn(),h('b',{class:'grow'},ceI('5307866815148335163',24),' لیدربرد')),body);
- const medals=['5832692422647226240','5834620746999012948','5832346686369832003'];
- function section(titleText,icon,rows,unit){
-  const card=h('div',{class:'lb-page'},h('h3',{},ceI(icon,25),' ',titleText));
-  const podium=h('div',{class:'lb-podium-grid'});
-  const order=[1,0,2].filter(i=>rows[i]);
-  order.forEach(i=>{const u=rows[i];const item=h('div',{class:'lb-winner rank'+(i+1),onclick:()=>openUserProfile?.(u.user_id)});
-   item.append(avatar('user',u.user_id,u.name,70),h('b',{},ceI(medals[i],23),' ',u.name||'کاربر'),h('small',{},num(u.value)+' '+unit));podium.append(item)});
-  card.append(podium);
-  rows.slice(3).forEach((u,j)=>card.append(h('div',{class:'lb-row'},h('b',{class:'lb-rank'},String(j+4)),avatar('user',u.user_id,u.name,42),h('div',{class:'grow'},h('b',{},u.name||'کاربر'),h('div',{class:'sub'},u.username?'@'+u.username:'کاربر تلگرام')),h('b',{class:'lb-value'},num(u.value)+' '+unit))));
-  if(!rows.length)card.append(h('div',{class:'empty'},'هنوز داده‌ای ثبت نشده'));
-  return card;
- }
- async function load(){body.replaceChildren(h('div',{class:'empty'},'در حال دریافت رتبه‌بندی…'));try{
-  const d=await api('/api/social/leaderboard'),track=h('div',{class:'lb-track'});
-   const secs=[['۱۰ نفر از پولدارها','5190526908462292507',d.rich||d.assets||[],'تومان'],['۱۰ نفر با بیشترین سطح','5192964134899047657',d.lvl||[],'سطح'],['۱۰ فامیل‌سالار برتر','5413715090157359985',d.fam||[],'نفر فامیل']];
-   if(!secs.some(s=>s[2].length)){body.replaceChildren(h('div',{class:'empty'},'هنوز کسی توی لیدربرد نیست.'));return}
-   secs.forEach(s=>track.append(section(s[0],s[1],s[2],s[3])));
-  body.replaceChildren(track);
- }catch(e){body.replaceChildren(h('div',{class:'empty err'},e.message))}}
+  const go=h('button',{class:'pb green',onclick:async()=>{const file=fi.files&&fi.files[0];if(!file)return toast('اول عکس رسید پرداخت رو انتخاب کن.',1);go.disabled=true;go.textContent='در حال ثبت سفارش…';try{const image_data=await imageData(file);const r=await api('/api/social/store/order',{image_data,type:'money',index:i});toast(r.message||'سفارش ثبت شد.');close()}catch(e){toast(e.message,1);go.disabled=false;go.textContent='ثبت سفارش و ارسال برای پشتیبانی'}}},'ثبت سفارش و ارسال برای پشتیبانی');
+  return h('div',{},h('div',{class:'st-note'},'💰 '+p.title+' پول بازی ← '+num(p.price)+' تومان'+'\nبعد از تایید پشتیبانی، پول بازی به حسابت اضافه می‌شه.'),cardBox(window.BUY_CARD||'',window.BUY_OWNER||''),pick,fi,go);
+ })}
  load();return root;
 }
-const lbCss=document.createElement('style');lbCss.textContent='.lb-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;direction:rtl;overscroll-behavior-x:contain;scrollbar-width:none;height:100%}.lb-track::-webkit-scrollbar{display:none}.lb-page{flex:0 0 100%;width:100%;padding:12px;overflow-y:auto;scroll-snap-align:start}.lb-hint{text-align:center;color:var(--hint);font-size:12px;padding:8px}.lb-podium-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:6px;padding:18px 0}.lb-winner{display:flex;flex-direction:column;align-items:center;justify-content:end;text-align:center;gap:6px;padding:9px 2px;border-radius:16px;background:var(--sec);min-width:0}.lb-winner.rank1{transform:translateY(-13px);min-height:158px;border:2px solid #f6cf55;background:linear-gradient(180deg,rgba(246,207,85,.20),var(--sec) 72%);box-shadow:0 8px 28px rgba(246,190,55,.18)}.lb-winner.rank2{min-height:132px;border:2px solid #c6d2e0;background:linear-gradient(180deg,rgba(198,210,224,.14),var(--sec) 75%)}.lb-winner.rank3{min-height:126px;border:2px solid #cd8d5b;background:linear-gradient(180deg,rgba(205,141,91,.14),var(--sec) 75%)}.lb-winner .av{border-radius:50%!important;border:3px solid #d6b34a}.lb-winner.rank1 .av{border-color:#f6cf55;box-shadow:0 0 18px rgba(246,207,85,.32)}.lb-winner.rank2 .av{border-color:#c6d2e0}.lb-winner.rank3 .av{border-color:#cd8d5b}.lb-winner b{font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lb-winner small{font-size:11px;color:var(--hint)}.lb-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.lb-value{font-size:12px;white-space:nowrap}.lb-rank{width:24px;text-align:center}';document.head.append(lbCss);
 
 /* ───── خانه ───── */
-const MASCOT='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" fill="#241a5a"/><path d="M20 26 L48 50 Q64 45 80 50 L108 26 L111 72 Q111 110 64 118 Q17 110 17 72 Z" fill="#f97316"/><path d="M26 36 L42 50 L28 62 Z M102 36 L86 50 L100 62 Z" fill="#fdba74"/><path d="M29 76 Q64 68 99 76 Q94 106 64 114 Q34 106 29 76 Z" fill="#fff7ed"/><circle cx="46" cy="70" r="5.5" fill="#1f2937"/><circle cx="82" cy="70" r="5.5" fill="#1f2937"/><circle cx="48" cy="68" r="1.8" fill="#fff"/><circle cx="84" cy="68" r="1.8" fill="#fff"/><ellipse cx="64" cy="92" rx="7" ry="5" fill="#1f2937"/></svg>');
+const MASCOT='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#8b5cf6"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#g)"/><path d="M64 15 77 43 108 47 86 69 91 101 64 86 37 101 42 69 20 47 51 43Z" fill="#fbbf24" stroke="#fff1b8" stroke-width="3" stroke-linejoin="round"/><circle cx="64" cy="62" r="12" fill="#fff7ed"/><path d="M56 62h16M64 54v16" stroke="#6d28d9" stroke-width="4" stroke-linecap="round"/></svg>');;
 const openUserProfile=uid=>{if(window.IS_STAFF&&uid)openProfile(uid)};
 function HomeScreen(){
  const root=h('div',{class:'scr'}),box=h('div',{class:'scroll gscreen'});
@@ -4530,468 +4388,12 @@ function HomeScreen(){
  root.append(box);return root;
 }
 
-function LaneTab(){
- /* ═══ نبرد لاین‌ها: ۳ لاین، کارت و انرژی، حریف هوش‌مصنوعی؛ همه‌چیز سمت گوشی (بدون ترافیک شبکه = بدون لگ) ═══ */
- const FA=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
- const R=(a,b)=>a+Math.random()*(b-a);
- const imp=s=>{try{tg&&tgv('6.1')&&tg.HapticFeedback.impactOccurred(s)}catch(e){}};
- const TOWER_HP=220,GAME_SEC=130,MAXE=10,EMO='"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
- const ME='#4cc9ff',EN='#ff5a7a',LCOL=['#2dd4bf','#fb923c','#a78bfa'];
- const CARDS={
-  sloth:{n:'تنبل غول',e:'🦥',cost:5,hp:520,dmg:38,cd:1.1,rng:.05,sp:.055,cnt:1},
-  bear:{n:'خرس',e:'🐻',cost:3,hp:280,dmg:30,cd:.9,rng:.05,sp:.08,cnt:1},
-  pig:{n:'بادکنکی',e:'🐷',cost:3,hp:150,dmg:24,cd:1,rng:.24,sp:.075,cnt:1,ranged:1,pc:'#ff7ab8'},
-  bunny:{n:'خرگوش',e:'🐰',cost:2,hp:95,dmg:16,cd:.5,rng:.045,sp:.16,cnt:1},
-  eggs:{n:'تخم‌ها',e:'🥚',cost:3,hp:62,dmg:12,cd:.7,rng:.045,sp:.1,cnt:3},
-  fox:{n:'روباه',e:'🦊',cost:4,hp:160,dmg:32,cd:1.2,rng:.32,sp:.07,cnt:1,ranged:1,pc:'#ffb347'},
-  dragon:{n:'اژدها',e:'🐲',cost:6,hp:420,dmg:44,cd:1.3,rng:.16,sp:.07,cnt:1,ranged:1,splash:.09,pc:'#7dffb0'},
-  clown:{n:'بمب‌دلقک',e:'🤡',cost:2,hp:70,dmg:130,cd:.1,rng:.04,sp:.14,cnt:1,kami:1,splash:.1},
-  fire:{n:'آتش‌بارش',e:'🔥',cost:4,spell:1,dmg:110,tdmg:45}
- };
- const ORDER=Object.keys(CARDS);
- const DIFF={easy:{n:'آسان',min:2.3,max:4,regen:.85,reach:.7},mid:{n:'معمولی',min:1.5,max:2.7,regen:1,reach:.4},hard:{n:'سخت',min:.9,max:1.8,regen:1.15,reach:.2}};
- const OPPN=['شبح بنفش','خرس شورشی','روباه برقی','اژدهای کوچولو','تنبل مرگبار','دلقک دیوانه','ملکه‌ی تخم‌ها','کله‌شق'],OPPE=['👻','🐻','🦊','🐲','🦥','🤡','🥚','🐗'];
- let diff='mid',stats={w:0,l:0,d:0};
- try{const d=localStorage.getItem('lb_diff');if(DIFF[d])diff=d;Object.assign(stats,JSON.parse(localStorage.getItem('lb_stats')||'{}'))}catch(e){}
- const saveStats=()=>{try{localStorage.setItem('lb_stats',JSON.stringify(stats));localStorage.setItem('lb_diff',diff)}catch(e){}};
- const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-
- /* ── DOM ── */
- const root=h('div',{class:'lb-screen'});
- const xBtn=h('button',{class:'lb-x',onclick:leave},'✕ خروج');
- const oppName=h('b',{},'حریف'),crownEl=h('div',{class:'lb-crowns'},''),timeEl=h('div',{class:'lb-time'},'۲:۱۰');
- const top=h('div',{class:'lb-top'},xBtn,h('div',{class:'lb-opp'},oppName,crownEl),timeEl);
- const stage=h('div',{class:'lb-stage'}),canvas=h('canvas',{}),ctx=canvas.getContext('2d',{alpha:false});
- const x2El=h('div',{class:'lb-x2'},'⚡ انرژی ×۲');
- stage.append(canvas,x2El);
- const enN=h('div',{class:'n'},'۵/۱۰'),enFill=h('i',{}),enBar=h('div',{class:'lb-bar'},enFill,h('s',{}));
- const cardEls=[0,1,2,3].map(i=>{const el=h('button',{class:'lb-card'},h('i',{class:'c'},''),h('span',{class:'em'},''),h('b',{class:'nm'},''),h('u',{class:'st'},''));bindCard(el,i);return el});
- const nextEl=h('div',{class:'lb-next'},h('span',{class:'em'},''),h('span',{},'بعدی'));
- const bottom=h('div',{class:'lb-bottom'},h('div',{class:'lb-en'},enN,enBar),h('div',{class:'lb-hand'},...cardEls,nextEl));
- root.append(top,stage,bottom);
-
- /* ── وضعیت ── */
- let G=null,L={W:0,H:0,lw:0,lx:[0,0,0],tTop:0,tBot:0,yM:0,yE:0},dpr=1,quality=1,raf=0,last=0,dead=false,drag=null,fa=0,fn=0,opp={n:'حریف',e:'🤖'};
- const SPR={},bgc=document.createElement('canvas'),lanec=document.createElement('canvas');
- const STARS=Array.from({length:46},()=>({x:Math.random(),y:Math.random()*.55,p:R(0,6.28),s:R(.8,2)}));
- const FLY=Array.from({length:16},()=>({x:Math.random(),y:Math.random(),p:R(0,6.28),v:R(.01,.03)}));
- const C={e:-1,t:-1,k:-1,x2:0,no:[-1,-1,-1,-1],ct:[]};
- const px=l=>L.lx[l]+L.lw/2,py=p=>L.yM+(L.yE-L.yM)*p;
- const laneAt=x=>{let b=0,bd=1e9;for(let i=0;i<3;i++){const d=Math.abs(x-px(i));if(d<bd){bd=d;b=i}}return b};
- const eob=t=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
-
- /* ── ساخت اسپرایت‌ها و پس‌زمینه (فقط وقتی اندازه عوض شد) ── */
- function mkc(w,hh){const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(hh));return c}
- function buildSprites(){
-  const S=Math.round(46*dpr);
-  for(const k of ORDER){const d=CARDS[k];if(d.spell)continue;for(const s of [0,1]){
-   const c=mkc(S,S),x=c.getContext('2d');
-   const g=x.createRadialGradient(S*.38,S*.32,S*.04,S/2,S/2,S*.5);g.addColorStop(0,'rgba(255,255,255,.32)');g.addColorStop(1,'rgba(10,14,48,.85)');
-   x.beginPath();x.arc(S/2,S/2,S*.455,0,6.3);x.fillStyle=g;x.fill();x.lineWidth=S*.075;x.strokeStyle=s?EN:ME;x.stroke();
-   x.font=Math.round(S*.56)+'px '+EMO;x.textAlign='center';x.textBaseline='middle';x.fillText(d.e,S/2,S/2+S*.035);
-   SPR[k+s]=c}}
-  /* برج‌ها */
-  const TW=Math.round(64*dpr),TH=Math.round(74*dpr);
-  for(const s of [0,1]){
-   const c=mkc(TW,TH),x=c.getContext('2d'),col=s?EN:ME,u=TW/64;
-   x.fillStyle='rgba(0,0,0,.35)';x.beginPath();x.ellipse(32*u,66*u,26*u,6*u,0,0,6.3);x.fill();
-   const g=x.createLinearGradient(0,22*u,0,66*u);g.addColorStop(0,s?'#6b2a4a':'#2d4a7a');g.addColorStop(1,s?'#35142b':'#16264a');
-   x.fillStyle=g;x.beginPath();x.roundRect?x.roundRect(10*u,26*u,44*u,40*u,6*u):x.rect(10*u,26*u,44*u,40*u);x.fill();
-   x.lineWidth=2.4*u;x.strokeStyle=col;x.stroke();
-   x.fillStyle=g;for(let i=0;i<4;i++){x.fillRect((8+i*13)*u,18*u,10*u,12*u);x.strokeRect((8+i*13)*u,18*u,10*u,12*u)}
-   x.fillStyle='#0b1030';x.beginPath();x.arc(32*u,56*u,8*u,Math.PI,0);x.rect(24*u,56*u,16*u,10*u);x.fill();
-   x.fillStyle=col;x.fillRect(22*u,36*u,6*u,8*u);x.fillRect(36*u,36*u,6*u,8*u);
-   x.font=Math.round(22*u)+'px '+EMO;x.textAlign='center';x.textBaseline='middle';x.fillText('👑',32*u,10*u);
-   SPR['t'+s]=c}
-  const rc=mkc(TW,TH),rx=rc.getContext('2d'),u=TW/64;
-  rx.fillStyle='rgba(0,0,0,.35)';rx.beginPath();rx.ellipse(32*u,62*u,28*u,6*u,0,0,6.3);rx.fill();
-  rx.fillStyle='#2a2438';rx.strokeStyle='#524a68';rx.lineWidth=2*u;
-  for(const [a,b,w,hh] of [[8,50,16,12],[24,44,14,18],[38,50,18,12],[18,40,10,10],[44,42,10,8]]){rx.fillRect(a*u,b*u,w*u,hh*u);rx.strokeRect(a*u,b*u,w*u,hh*u)}
-  SPR.ruin=rc;
- }
- function buildBG(){
-  const W=L.W,H=L.H;bgc.width=Math.round(W*dpr);bgc.height=Math.round(H*dpr);lanec.width=bgc.width;lanec.height=bgc.height;
-  let x=bgc.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
-  let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#05071f');g.addColorStop(.35,'#1b0f4a');g.addColorStop(.62,'#5a2a78');g.addColorStop(.64,'#1c3a2c');g.addColorStop(1,'#0a1a14');
-  x.fillStyle=g;x.fillRect(0,0,W,H);
-  /* افق: خیمه‌ی سیرک، چراغ‌ها و ریل */
-  const hy=H*.63;x.fillStyle='#180c3a';
-  x.beginPath();x.moveTo(W*.62,hy);x.lineTo(W*.74,hy-H*.16);x.lineTo(W*.86,hy);x.fill();
-  x.beginPath();x.arc(W*.74,hy-H*.165,4,0,6.3);x.fill();
-  for(let i=0;i<6;i++){x.beginPath();x.arc(W*(.64+i*.04),hy,W*.02,Math.PI,0);x.fill()}
-  x.strokeStyle='#241250';x.lineWidth=3;x.beginPath();x.moveTo(W*.02,hy-H*.05);x.bezierCurveTo(W*.2,hy-H*.22,W*.32,hy+H*.02,W*.5,hy-H*.1);x.stroke();
-  for(let i=0;i<9;i++){const lx=W*(.06+i*.115);x.fillStyle='#120a2e';x.fillRect(lx-1.5,hy-H*.05,3,H*.05);x.fillStyle='#ffd98a';x.globalAlpha=.9;x.beginPath();x.arc(lx,hy-H*.052,3,0,6.3);x.fill();x.globalAlpha=1}
-  /* پنل‌های لاین */
-  x=lanec.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);
-  for(let i=0;i<3;i++){
-   const lx=L.lx[i],lw=L.lw,t=L.top,b=L.bot;
-   const g2=x.createLinearGradient(0,t,0,b);g2.addColorStop(0,'rgba(190,24,93,.55)');g2.addColorStop(.16,'rgba(20,12,60,.34)');g2.addColorStop(.84,'rgba(20,12,60,.34)');g2.addColorStop(1,'rgba(30,90,200,.55)');
-   x.fillStyle=g2;x.beginPath();x.roundRect?x.roundRect(lx,t,lw,b-t,14):x.rect(lx,t,lw,b-t);x.fill();
-   x.lineWidth=2;x.strokeStyle=LCOL[i];x.globalAlpha=.85;x.stroke();x.globalAlpha=1;
-  }
-  const my=(L.yM+L.yE)/2;x.strokeStyle='rgba(255,255,255,.28)';x.lineWidth=2;x.setLineDash([3,7]);x.beginPath();x.moveTo(L.lx[0]+6,my);x.lineTo(L.lx[2]+L.lw-6,my);x.stroke();x.setLineDash([]);
- }
- function resize(){
-  const w=stage.clientWidth,hh=stage.clientHeight;if(!w||!hh)return;
-  dpr=Math.min(window.devicePixelRatio||1,2)*quality;
-  canvas.width=Math.round(w*dpr);canvas.height=Math.round(hh*dpr);
-  const m=8,gap=7;L.W=w;L.H=hh;L.lw=(w-m*2-gap*2)/3;L.lx=[0,1,2].map(i=>m+i*(L.lw+gap));L.top=4;L.bot=hh-4;
-  L.tTop=L.top+40;L.tBot=L.bot-40;L.yM=L.tBot;L.yE=L.tTop;
-  buildSprites();buildBG();
- }
-
- /* ── افکت‌ها (استخر ثابت، بدون ساخت آبجکت جدید) ── */
- const P=Array.from({length:260},()=>({on:0,t:0,x:0,y:0,vx:0,vy:0,l:0,m:1,c:'#fff',s:3,g:0,txt:'',r:0}));let pi=0;
- function sp(t,x,y,o){const p=P[pi];pi=(pi+1)%P.length;p.on=1;p.t=t;p.x=x;p.y=y;p.vx=o.vx||0;p.vy=o.vy||0;p.l=p.m=o.l||.5;p.c=o.c||'#fff';p.s=o.s||3;p.g=o.g||0;p.txt=o.txt||'';p.r=o.r||0}
- function burst(x,y,n,cols,v,l,s,g){for(let i=0;i<n;i++){const a=R(0,6.28),w=R(.3,1)*v;sp(0,x,y,{vx:Math.cos(a)*w,vy:Math.sin(a)*w,l:R(.6,1)*l,c:cols[i%cols.length],s:R(.6,1)*s,g:g||0})}}
- const ring=(x,y,c,r,l)=>sp(1,x,y,{c,r,l,s:3});
- const pop=(x,y,txt,c)=>sp(2,x,y,{txt,c,vy:-46,l:.8,g:30});
- const ux=u=>px(u.lane)+u.ox,uy=u=>py(u.pos);
- const twy=t=>t.side?L.tTop:L.tBot;
-
- /* ── منطق بازی ── */
- function mkSide(){const d=shuffle(ORDER.slice());return{energy:5,hand:d.slice(0,4),queue:d.slice(4)}}
- function newMatch(){
-  const k=Math.floor(Math.random()*OPPN.length);opp={n:OPPN[k],e:OPPE[k]};
-  G={phase:'count',count:3.3,t:GAME_SEC,me:mkSide(),ai:Object.assign(mkSide(),{think:3}),units:[],projs:[],uid:0,T:[[],[]],crowns:[0,0],shake:0,banner:null,sel:-1,hover:-1,x2:false,overT:0,res:''};
-  for(const s of [0,1])for(let l=0;l<3;l++)G.T[s][l]={side:s,lane:l,hp:TOWER_HP,max:TOWER_HP,alive:true,flash:0,cd:R(0,.6),shake:0,pos:s?1:0,txt:''};
-  C.e=-1;C.t=-1;C.k=-1;C.x2=-1;C.no=[-1,-1,-1,-1];C.ct=[];
-  oppName.textContent=opp.e+' '+opp.n;
-  for(let i=0;i<4;i++)setCard(i);setNext();
- }
- function spawn(side,lane,key){
-  const d=CARDS[key],g=G;
-  if(d.spell){cast(side,lane,d);return}
-  for(let i=0;i<d.cnt;i++){
-   const u={id:++g.uid,side,lane,key,d,pos:side?.86-i*.05:.14+i*.05,dir:side?-1:1,hp:d.hp,max:d.hp,cd:R(.1,.35),flash:0,atk:0,ox:d.cnt>1?(i-1)*13:R(-9,9),ph:R(0,6.28),born:0,dead:false,tgt:null};
-   g.units.push(u);
-   ring(ux(u),uy(u),side?EN:ME,30,.4);burst(ux(u),uy(u),7,[side?EN:ME,'#fff'],60,.45,2.6,0)
-  }
-  if(side===0)imp('light');
- }
- function cast(side,lane,d){
-  const g=G,cx=px(lane);
-  for(const u of g.units)if(!u.dead&&u.side!==side&&u.lane===lane)dealU(u,d.dmg);
-  const tw=g.T[1-side][lane];if(tw.alive)dealT(tw,d.tdmg);
-  for(let i=0;i<26;i++){sp(0,cx+R(-L.lw*.42,L.lw*.42),L.tTop+R(-10,30),{vx:R(-20,20),vy:R(260,420),l:R(.5,.8),c:['#ff9a3c','#ffd23c','#ff5a3c'][i%3],s:R(3,6),g:0})}
-  const y0=py(side?.3:.7);ring(cx,y0,'#ffb347',L.lw*.7,.5);burst(cx,y0,22,['#ff9a3c','#ffd23c','#fff'],150,.6,4,60);
-  g.shake=Math.max(g.shake,.22);imp('heavy');
- }
- function dealU(u,dm){
-  if(u.dead)return;u.hp-=dm;u.flash=.12;pop(ux(u),uy(u)-18,Math.round(dm),'#fff');
-  if(u.hp<=0){u.dead=true;const x=ux(u),y=uy(u);burst(x,y,12,['#cbd5e1','#94a3b8',u.side?EN:ME],90,.6,3.6,40);ring(x,y,'#ffffff',22,.35)}
- }
- function dealT(t,dm){
-  if(!t.alive)return;t.hp=Math.max(0,t.hp-dm);t.flash=.12;t.shake=.18;t.txt='';
-  const x=px(t.lane),y=twy(t);pop(x,y+(t.side?34:-34),Math.round(dm),'#ffd166');burst(x,y,5,['#ffd166','#fff'],70,.35,2.4,0);
-  if(t.hp<=0){
-   t.alive=false;G.crowns[1-t.side]++;
-   burst(x,y,46,['#ffb347','#ffd23c','#ff5a3c','#fff'],260,.9,5.5,120);ring(x,y,'#ffd23c',90,.6);ring(x,y,'#ff7a3c',60,.45);
-   G.shake=.5;imp('heavy');
-   banner(t.side?'👑 برج حریف نابود شد!':'💥 برجمون افتاد!',t.side?'#ffd23c':'#ff6b81');
-   if(G.crowns[1-t.side]>=3)finish();
-  }
- }
- function banner(txt,c){G.banner={txt,c,t:0}}
- function hit(src,t,dm,splash){
-  if(t.alive!==undefined){dealT(t,dm);return}
-  dealU(t,dm);
-  if(splash)for(const o of G.units)if(!o.dead&&o!==t&&o.side===t.side&&o.lane===t.lane&&Math.abs(o.pos-t.pos)<=splash)dealU(o,dm*.6);
- }
- function findTarget(u){
-  let b=null,bd=9;
-  for(const o of G.units){if(o.dead||o.side===u.side||o.lane!==u.lane)continue;const d=(o.pos-u.pos)*u.dir;if(d<-.03)continue;if(d<bd){bd=d;b=o}}
-  if(b&&bd<=u.d.rng+.02)return b;
-  const tw=G.T[1-u.side][u.lane];
-  if(tw.alive&&Math.abs(tw.pos-u.pos)<=u.d.rng+.08)return tw;
-  return null;
- }
- function blocked(u){
-  for(const o of G.units){if(o===u||o.dead||o.side!==u.side||o.lane!==u.lane)continue;const d=(o.pos-u.pos)*u.dir;if(d>0&&d<.045)return true}
-  return false;
- }
- function shoot(x,y,t,dm,col,splash,side){
-  for(const p of G.projs)if(!p.on){p.on=1;p.x=x;p.y=y;p.t=t;p.dm=dm;p.c=col;p.sp=splash;p.side=side;p.px=x;p.py=y;return}
-  G.projs.push({on:1,x,y,px:x,py:y,t,dm,c:col,sp:splash,side});
- }
- function attack(u,t){
-  const d=u.d;u.atk=.22;
-  if(d.ranged){shoot(ux(u),uy(u),t,d.dmg,d.pc,d.splash,u.side)}
-  else{hit(u,t,d.dmg,d.splash);const tx=t.alive!==undefined?px(t.lane):ux(t),ty=t.alive!==undefined?twy(t):uy(t);burst(tx,ty,4,['#fff','#ffe08a'],80,.25,2.2,0)}
-  if(d.kami){
-   const x=ux(u),y=uy(u);u.dead=true;
-   for(const o of G.units)if(!o.dead&&o.side!==u.side&&o.lane===u.lane&&Math.abs(o.pos-u.pos)<=d.splash&&o!==t)dealU(o,d.dmg);
-   const tw=G.T[1-u.side][u.lane];if(tw.alive&&tw!==t&&Math.abs(tw.pos-u.pos)<=d.splash+.06)dealT(tw,d.dmg);
-   burst(x,y,26,['#ffb347','#ff5a3c','#ffd23c','#fff'],200,.7,4.6,80);ring(x,y,'#ffb347',54,.4);G.shake=Math.max(G.shake,.18);imp('medium');
-  }
- }
- function projStep(dt){
-  for(const p of G.projs){
-   if(!p.on)continue;
-   const t=p.t,isT=t.alive!==undefined,gone=isT?!t.alive:t.dead;
-   const tx=isT?px(t.lane):(t.dead?p.x:ux(t)),ty=isT?twy(t):(t.dead?p.y:uy(t));
-   p.px=p.x;p.py=p.y;const dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy),st=620*dt;
-   if(d<=st+6||(gone&&d<12)){p.on=0;if(!gone){if(p.sp){burst(tx,ty,12,[p.c,'#fff'],110,.4,3,0);ring(tx,ty,p.c,26,.3)}hit(null,t,p.dm,p.sp)}continue}
-   p.x+=dx/d*st;p.y+=dy/d*st;
-  }
- }
- function step(dt){
-  const g=G;
-  if(g.shake>0)g.shake=Math.max(0,g.shake-dt);
-  if(g.banner){g.banner.t+=dt;if(g.banner.t>1.7)g.banner=null}
-  for(const s of [0,1])for(const t of g.T[s]){if(t.flash>0)t.flash-=dt;if(t.shake>0)t.shake-=dt}
-  if(g.phase==='count'){g.count-=dt;if(g.count<=0){g.phase='play';banner('⚔️ شروع!','#fff');imp('medium')}return}
-  if(g.phase==='over'){g.overT-=dt;if(g.overT<=0&&!g.shown){g.shown=1;overlay('end')}projStep(dt);return}
-  g.t-=dt;if(g.t<=0){finish();return}
-  const x2=g.t<=40;if(x2&&!g.x2){g.x2=true;banner('⚡ انرژی دو برابر!','#fde047')}
-  const rg=x2?1.4:.7;g.me.energy=Math.min(MAXE,g.me.energy+rg*dt);g.ai.energy=Math.min(MAXE,g.ai.energy+rg*DIFF[diff].regen*dt);
-  const us=g.units;
-  for(const u of us){
-   if(u.dead)continue;u.born+=dt;if(u.flash>0)u.flash-=dt;if(u.atk>0)u.atk-=dt;
-   if(u.born<.3)continue;
-   const t=findTarget(u);u.tgt=t;
-   if(t){u.cd-=dt;if(u.cd<=0){u.cd=u.d.cd;attack(u,t)}}
-   else if(!blocked(u)){u.pos+=u.dir*u.d.sp*dt;if(u.pos<.02)u.pos=.02;else if(u.pos>.98)u.pos=.98}
-  }
-  /* شلیک برج‌ها */
-  for(const s of [0,1])for(const t of g.T[s]){
-   if(!t.alive)continue;t.cd-=dt;if(t.cd>0)continue;
-   let b=null,bd=.27;for(const o of us){if(o.dead||o.side===s||o.lane!==t.lane)continue;const d=Math.abs(o.pos-t.pos);if(d<bd){bd=d;b=o}}
-   if(b){t.cd=.9;shoot(px(t.lane),twy(t),b,14,'#ffd166',0,s)}else t.cd=.15;
-  }
-  projStep(dt);aiStep(dt);
-  let j=0;for(let i=0;i<us.length;i++)if(!us[i].dead)us[j++]=us[i];us.length=j;
- }
- function cyc(side,i){const k=side.hand[i];side.hand[i]=side.queue.shift();side.queue.push(k)}
- function play(i,lane){
-  const g=G;if(!g||g.phase!=='play')return;
-  const k=g.me.hand[i],d=CARDS[k];
-  if(g.me.energy<d.cost){cardEls[i].classList.remove('bad');void cardEls[i].offsetWidth;cardEls[i].classList.add('bad');enBar.classList.remove('no');void enBar.offsetWidth;enBar.classList.add('no');g.sel=-1;return}
-  g.me.energy-=d.cost;g.sel=-1;spawn(0,lane,k);cyc(g.me,i);setCard(i);setNext();
- }
- function aiStep(dt){
-  const a=G.ai,D=DIFF[diff];a.think-=dt;if(a.think>0)return;a.think=R(D.min,D.max);
-  const aff=[];for(let i=0;i<4;i++){const k=a.hand[i];if(CARDS[k].cost<=a.energy)aff.push({k,i,d:CARDS[k]})}
-  if(!aff.length)return;
-  const th=[0,0,0],df=[0,0,0],cnt=[0,0,0];
-  for(const u of G.units){if(u.dead)continue;const w=(u.d.dmg*u.d.cnt*.04+u.hp*.012)*(.35+(u.side?1-u.pos:u.pos));if(u.side===0){th[u.lane]+=w;cnt[u.lane]++}else df[u.lane]+=w}
-  let dl=0;for(let l=1;l<3;l++)if(th[l]>th[dl])dl=l;
-  let pick=null,lane=dl;
-  const best=list=>list.reduce((m,o)=>(!m||(o.d.hp+o.d.dmg*9)/o.d.cost>(m.d.hp+m.d.dmg*9)/m.d.cost)?o:m,null);
-  if(th[dl]-df[dl]>D.reach){
-   const f=aff.find(o=>o.d.spell);if(f&&cnt[dl]>=2)pick=f;
-   if(!pick)pick=best(aff.filter(o=>!o.d.spell));
-  }else{
-   if(a.energy<6.5&&Math.random()<.65)return;
-   let cl=-1,cs=1e9;for(let l=0;l<3;l++){const tw=G.T[0][l];if(!tw.alive)continue;const s=tw.hp*.01+th[l]*1.4-df[l]*.6+R(0,1.6);if(s<cs){cs=s;cl=l}}
-   if(cl<0)cl=Math.floor(Math.random()*3);
-   lane=cl;
-   const cn=aff.find(o=>o.k==='clown');
-   if(cn&&G.T[0][lane].alive&&G.T[0][lane].hp<140)pick=cn;
-   if(!pick)pick=best(aff.filter(o=>!o.d.spell&&o.k!=='clown'))||aff.find(o=>!o.d.spell);
-  }
-  if(!pick)return;
-  a.energy-=pick.d.cost;spawn(1,lane,pick.k);cyc(a,pick.i);
- }
- function finish(){
-  const g=G;if(g.phase==='over')return;g.phase='over';g.overT=1.3;g.sel=-1;
-  const hp=s=>g.T[s].reduce((m,t)=>m+(t.alive?t.hp:0),0);
-  const a=g.crowns[0],b=g.crowns[1];
-  g.res=a>b?'win':b>a?'lose':hp(1)<hp(0)?'win':hp(1)>hp(0)?'lose':'draw';
-  if(g.res==='win'){stats.w++;for(let i=0;i<90;i++)sp(3,R(0,L.W),R(-40,0),{vx:R(-40,40),vy:R(80,220),l:R(1.6,2.6),c:['#fde047','#fb7185','#4cc9ff','#a78bfa','#4ade80'][i%5],s:R(3,6),g:30})}
-  else if(g.res==='lose')stats.l++;else stats.d++;
-  saveStats();hap(g.res==='win'?'success':g.res==='lose'?'error':'warning');
- }
-
- /* ── ورودی ── */
- function bindCard(el,i){
-  el.onpointerdown=e=>{
-   if(!G||G.phase!=='play')return;e.preventDefault();
-   drag={i,x0:e.clientX,y0:e.clientY,moved:false,was:G.sel===i};G.sel=i;
-   try{el.setPointerCapture(e.pointerId)}catch(_){}
-  };
-  el.onpointermove=e=>{
-   if(!drag||drag.i!==i||!G)return;
-   if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>12)drag.moved=true;
-   if(drag.moved){const r=canvas.getBoundingClientRect();G.hover=e.clientY<r.bottom?laneAt(e.clientX-r.left):-1}
-  };
-  el.onpointerup=e=>{
-   if(!drag||drag.i!==i||!G)return;const d=drag;drag=null;G.hover=-1;
-   if(d.moved){const r=canvas.getBoundingClientRect();if(e.clientY<r.bottom)play(i,laneAt(e.clientX-r.left));else G.sel=-1}
-   else if(d.was)G.sel=-1;
-  };
-  el.onpointercancel=()=>{drag=null;if(G)G.hover=-1};
- }
- canvas.addEventListener('pointerdown',e=>{
-  if(!G||G.phase!=='play')return;e.preventDefault();
-  const r=canvas.getBoundingClientRect(),l=laneAt(e.clientX-r.left);
-  if(G.sel>=0)play(G.sel,l);
-  else{const a=G.pulse=.4;G.pl=l}
- });
-
- /* ── HUD (فقط وقتی مقدار عوض شد به DOM دست می‌زنیم) ── */
- function setCard(i){
-  const el=cardEls[i],k=G.me.hand[i],d=CARDS[k];
-  el.children[0].textContent=FA(d.cost);el.children[1].textContent=d.e;el.children[2].textContent=d.n;
-  el.children[3].textContent=d.spell?'🔥 '+FA(d.dmg):d.kami?'❤️'+FA(d.hp)+' 💥'+FA(d.dmg):'❤️'+FA(d.hp*d.cnt)+' ⚔️'+FA(Math.round(d.dmg*d.cnt/d.cd));
-  el.classList.remove('in');void el.offsetWidth;el.classList.add('in');C.no[i]=-1;
- }
- function setNext(){nextEl.children[0].textContent=CARDS[G.me.queue[0]].e}
- function fmt(s){s=Math.max(0,Math.ceil(s));return FA(Math.floor(s/60)+':'+String(s%60).padStart(2,'0'))}
- function hud(){
-  const g=G;if(!g)return;
-  const e=g.me.energy,ef=Math.floor(e);
-  enFill.style.transform='scaleX('+(e/MAXE).toFixed(3)+')';
-  if(ef!==C.e){C.e=ef;enN.textContent=FA(ef)+'/'+FA(MAXE)}
-  const ts=Math.ceil(g.t);if(ts!==C.t){C.t=ts;timeEl.textContent=fmt(g.t);timeEl.classList.toggle('hot',g.t<=15&&g.phase==='play')}
-  const k=g.crowns[0]*10+g.crowns[1];if(k!==C.k){C.k=k;crownEl.textContent=FA(g.crowns[0])+' 👑 ⟷ 👑 '+FA(g.crowns[1])}
-  const x2=g.x2?1:0;if(x2!==C.x2){C.x2=x2;x2El.classList.toggle('on',!!x2);enBar.classList.toggle('x2',!!x2)}
-  for(let i=0;i<4;i++){const no=CARDS[g.me.hand[i]].cost>e?1:0;if(no!==C.no[i]){C.no[i]=no;cardEls[i].classList.toggle('no',!!no)}const s=g.sel===i?1:0;if(C.ct[i]!==s){C.ct[i]=s;cardEls[i].classList.toggle('sel',!!s)}}
- }
-
- /* ── رندر ── */
- function drawSky(t){
-  const W=L.W,H=L.H;
-  for(const s of STARS){ctx.globalAlpha=.35+.65*Math.abs(Math.sin(t*1.6+s.p));ctx.fillStyle='#fff';ctx.fillRect(s.x*W,s.y*H,s.s,s.s)}
-  ctx.globalAlpha=1;
-  /* چرخ‌وفلک چرخان */
-  const cx=W*.17,cy=H*.5,r=Math.min(W*.2,H*.16);ctx.strokeStyle='rgba(120,90,200,.45)';ctx.lineWidth=2;
-  ctx.beginPath();ctx.arc(cx,cy,r,0,6.3);ctx.moveTo(cx,cy);
-  const a0=t*.25;for(let i=0;i<8;i++){const a=a0+i*Math.PI/4;ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r)}
-  ctx.stroke();
-  for(let i=0;i<8;i++){const a=a0+i*Math.PI/4;ctx.fillStyle=['#fb7185','#fbbf24','#4cc9ff','#a78bfa'][i%4];ctx.beginPath();ctx.arc(cx+Math.cos(a)*r,cy+Math.sin(a)*r,3.2,0,6.3);ctx.fill()}
-  /* کرم‌های شب‌تاب */
-  ctx.fillStyle='#ffe9a8';
-  for(const f of FLY){f.y-=f.v*.016;if(f.y<.55)f.y=1;ctx.globalAlpha=.25+.5*Math.abs(Math.sin(t*2+f.p));ctx.fillRect(f.x*W+Math.sin(t+f.p)*8,f.y*H,2.2,2.2)}
-  ctx.globalAlpha=1;
- }
- function drawTower(tw,t){
-  const x=px(tw.lane)+(tw.shake>0?R(-3,3):0),y=twy(tw),S=SPR[tw.alive?'t'+tw.side:'ruin'],w=S.width/dpr,hh=S.height/dpr;
-  ctx.drawImage(S,x-w/2,y-hh*.56,w,hh);
-  if(tw.alive&&tw.flash>0){ctx.globalAlpha=.55;ctx.fillStyle='#fff';ctx.fillRect(x-w*.36,y-hh*.2,w*.72,hh*.58);ctx.globalAlpha=1}
-  if(!tw.alive&&Math.random()<.12)sp(0,x+R(-14,14),y-6,{vx:R(-6,6),vy:-28,l:1.1,c:'#6b6b7a',s:R(3,6),g:-4});
- }
- function drawLabel(tw){
-  const x=px(tw.lane),y=twy(tw)+(tw.side?40:-54);
-  if(!tw.alive)return;
-  if(!tw.txt)tw.txt=FA(Math.ceil(tw.hp))+'/'+FA(tw.max);
-  const w=Math.min(L.lw-6,60),f=tw.hp/tw.max;
-  ctx.fillStyle='rgba(8,10,40,.82)';ctx.beginPath();ctx.roundRect?ctx.roundRect(x-w/2,y-9,w,18,9):ctx.rect(x-w/2,y-9,w,18);ctx.fill();
-  ctx.fillStyle=tw.side?EN:ME;ctx.globalAlpha=.9;ctx.fillRect(x-w/2+4,y+4,(w-8)*f,2.5);ctx.globalAlpha=1;
-  ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tw.txt,x,y-1.5);
- }
- const byPos=(a,b)=>b.pos-a.pos;
- function drawUnit(u,t){
-  const S=SPR[u.key+u.side],sz=S.width/dpr,x=ux(u),y=uy(u);
-  const mv=!u.tgt&&u.born>=.3;
-  const sc=u.born<.3?eob(u.born/.3):1;
-  const bob=Math.sin(t*(mv?11:4)+u.ph)*(mv?2.4:1);
-  const lg=u.atk>0?Math.sin(u.atk/.22*Math.PI)*9*(-u.dir):0;
-  const w=sz*sc;
-  ctx.globalAlpha=.32;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(x,y+sz*.42,sz*.34*sc,sz*.1*sc,0,0,6.3);ctx.fill();ctx.globalAlpha=1;
-  ctx.drawImage(S,x-w/2,y-w/2+bob+lg,w,w);
-  if(u.flash>0){ctx.globalAlpha=.6;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y+bob+lg,w*.44,0,6.3);ctx.fill();ctx.globalAlpha=1}
-  if(u.hp<u.max){const bw=sz*.72,f=Math.max(0,u.hp/u.max);ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(x-bw/2,y-sz*.62,bw,4);ctx.fillStyle=f>.5?'#4ade80':f>.25?'#facc15':'#f87171';ctx.fillRect(x-bw/2,y-sz*.62,bw*f,4)}
- }
- function drawFx(){
-  for(const p of P){
-   if(!p.on)continue;const k=p.l/p.m;
-   if(p.t===0){ctx.globalAlpha=Math.min(1,k*1.6);ctx.fillStyle=p.c;const s=p.s*(.4+k*.6);ctx.fillRect(p.x-s/2,p.y-s/2,s,s)}
-   else if(p.t===1){const r=p.r*(1-k);ctx.globalAlpha=k*.9;ctx.strokeStyle=p.c;ctx.lineWidth=2+3*k;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(1,r),0,6.3);ctx.stroke()}
-   else if(p.t===2){ctx.globalAlpha=Math.min(1,k*2);ctx.fillStyle=p.c;ctx.font='900 '+(13+(p.m-p.l<.12?4:0))+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.65)';ctx.strokeText(p.txt,p.x,p.y);ctx.fillText(p.txt,p.x,p.y)}
-   else{ctx.globalAlpha=Math.min(1,k*2);ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,p.s,p.s*1.6)}
-  }
-  ctx.globalAlpha=1;
- }
- function fxStep(dt){
-  for(const p of P){if(!p.on)continue;p.l-=dt;if(p.l<=0){p.on=0;continue}p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;if(p.t===0)p.vx*=.985}
-  if(G&&G.pulse>0)G.pulse-=dt;
- }
- function draw(t){
-  const g=G,W=L.W,H=L.H;if(!W)return;
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.drawImage(bgc,0,0,W,H);drawSky(t);ctx.drawImage(lanec,0,0,W,H);if(!g)return;
-  ctx.save();if(g.shake>0){const k=g.shake*16;ctx.translate(R(-k,k),R(-k,k))}
-  /* هایلایت لاین‌ها وقتی کارت انتخاب شده */
-  if(g.sel>=0&&g.phase==='play'){
-   const pu=.5+.5*Math.sin(t*7);
-   for(let i=0;i<3;i++){
-    const hv=g.hover===i;ctx.globalAlpha=(hv?.28:.09)+.07*pu;ctx.fillStyle=LCOL[i];ctx.beginPath();ctx.roundRect?ctx.roundRect(L.lx[i],L.top,L.lw,L.bot-L.top,14):ctx.rect(L.lx[i],L.top,L.lw,L.bot-L.top);ctx.fill();
-    ctx.globalAlpha=.55+.4*pu;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px(i),py(.14),18+4*pu,0,6.3);ctx.stroke();
-    ctx.fillStyle='#fff';ctx.font='900 18px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('+',px(i),py(.14)+1);
-   }
-   ctx.globalAlpha=1;
-  }else if(g.pulse>0){ctx.globalAlpha=g.pulse;ctx.fillStyle='#fff';ctx.font='800 13px sans-serif';ctx.textAlign='center';ctx.fillText('اول یه کارت انتخاب کن 👇',px(g.pl),py(.5));ctx.globalAlpha=1}
-  for(const s of [0,1])for(const tw of g.T[s])drawTower(tw,t);
-  g.units.sort(byPos);for(const u of g.units)if(!u.dead)drawUnit(u,t);
-  for(const p of g.projs){if(!p.on)continue;ctx.strokeStyle=p.c;ctx.globalAlpha=.55;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(p.px,p.py);ctx.lineTo(p.x,p.y);ctx.stroke();ctx.globalAlpha=1;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(p.x,p.y,3.4,0,6.3);ctx.fill();ctx.fillStyle=p.c;ctx.globalAlpha=.5;ctx.beginPath();ctx.arc(p.x,p.y,6,0,6.3);ctx.fill();ctx.globalAlpha=1}
-  drawFx();
-  for(const s of [0,1])for(const tw of g.T[s])drawLabel(tw);
-  ctx.restore();
-  /* بنر و شمارش معکوس */
-  if(g.phase==='count'){const n=Math.ceil(g.count-.3),k=(g.count-.3)%1;if(n>0){ctx.save();ctx.translate(W/2,H/2);ctx.scale(.7+k*.5,.7+k*.5);ctx.globalAlpha=Math.min(1,k*3);ctx.fillStyle='#fff';ctx.strokeStyle='#7c3aed';ctx.lineWidth=8;ctx.font='900 96px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeText(FA(n),0,0);ctx.fillText(FA(n),0,0);ctx.restore()}}
-  if(g.banner){const b=g.banner,k=b.t/1.7,sc=k<.15?eob(k/.15):1,al=k>.75?(1-k)/.25:1;ctx.save();ctx.translate(W/2,H*.42);ctx.scale(sc,sc);ctx.globalAlpha=Math.max(0,al);ctx.font='900 24px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=6;ctx.strokeStyle='rgba(10,8,40,.9)';ctx.strokeText(b.txt,0,0);ctx.fillStyle=b.c;ctx.fillText(b.txt,0,0);ctx.restore()}
- }
-
- /* ── حلقه‌ی اصلی ── */
- function frame(ts){
-  if(dead)return;raf=requestAnimationFrame(frame);
-  if(!last){last=ts;return}
-  let dt=(ts-last)/1000;last=ts;if(dt>.05)dt=.05;
-  fa+=dt;fn++;if(fn>=90){const avg=fa/fn;fa=0;fn=0;if(avg>.026&&quality>.7){quality=.7;resize()}}
-  try{if(G){step(dt);fxStep(dt)}draw(ts/1000);hud()}catch(e){if(!frame.err){frame.err=1;console.error(e)}}
- }
- function start(){cancelAnimationFrame(raf);last=0;raf=requestAnimationFrame(frame)}
- const vis=()=>{if(document.hidden){cancelAnimationFrame(raf)}else if(!dead&&root.isConnected)start()};
-
- /* ── صفحه‌ها ── */
- function overlay(kind){
-  root.querySelector('.lb-ov')?.remove();
-  let pan;
-  if(kind==='menu'){
-   const chips=h('div',{class:'lb-chips'});
-   const paint=()=>chips.replaceChildren(...Object.keys(DIFF).map(k=>h('button',{class:'lb-chip'+(k===diff?' on':''),onclick:()=>{diff=k;saveStats();paint()}},DIFF[k].n)));paint();
-   pan=h('div',{class:'lb-pan'},h('div',{class:'lb-logo'},'⚔️'),h('h2',{},'نبرد لاین‌ها'),
-    h('p',{},'سه لاین، نُه کارت و ۲ دقیقه و ۱۰ ثانیه!',h('br'),'کارت رو انتخاب کن (یا بکشش) و روی لاین بزن. برج‌های حریف رو بنداز و ۳ تاج بگیر 👑'),
-    chips,
-    h('div',{class:'lb-stats'},h('div',{},h('b',{},FA(stats.w)),'برد'),h('div',{},h('b',{},FA(stats.l)),'باخت'),h('div',{},h('b',{},FA(stats.d)),'مساوی')),
-    h('button',{class:'lb-go',onclick:begin},'شروع نبرد'));
-  }else{
-   const g=G,t=g.res==='win'?['🏆','پیروزی!']:g.res==='lose'?['💔','باختی!']:['🤝','مساوی شد'];
-   pan=h('div',{class:'lb-pan'},h('div',{class:'lb-res'},t[0]),h('h2',{},t[1]),
-    h('div',{class:'lb-score'},h('span',{style:'color:'+ME},FA(g.crowns[0])+' 👑'),h('span',{},'—'),h('span',{style:'color:'+EN},'👑 '+FA(g.crowns[1]))),
-    h('button',{class:'lb-go',onclick:begin},'بازی دوباره'),h('button',{class:'lb-go alt',onclick:()=>{G=null;overlay('menu')}},'تغییر سختی'),h('button',{class:'lb-go alt',onclick:()=>openTab('home')},'خروج'));
-  }
-  root.append(h('div',{class:'lb-ov'},pan));
- }
- function begin(){root.querySelector('.lb-ov')?.remove();newMatch();hud()}
- async function leave(){
-  if(G&&G.phase==='play'&&!(await ask('بازی رو ول می‌کنی؟ نتیجه‌ش باخت حساب میشه.')))return;
-  if(G&&G.phase==='play'){stats.l++;saveStats()}
-  openTab('home');
- }
-
- root._show=()=>{
-  document.querySelector('#app')?.classList.add('lbon');
-  try{tg&&tg.disableVerticalSwipes&&tg.disableVerticalSwipes()}catch(e){}
-  resize();if(!G)overlay('menu');start();
-  if(!root._ro&&window.ResizeObserver){root._ro=new ResizeObserver(()=>{if(!dead)resize()});root._ro.observe(stage)}
-  document.addEventListener('visibilitychange',vis);
- };
- root._destroy=()=>{
-  dead=true;cancelAnimationFrame(raf);document.removeEventListener('visibilitychange',vis);
-  try{root._ro&&root._ro.disconnect()}catch(e){}
-  try{tg&&tg.enableVerticalSwipes&&tg.enableVerticalSwipes()}catch(e){}
-  document.querySelector('#app')?.classList.remove('lbon');delete tabEls.lane;
- };
- return root;
-}
 
 /* ───── شروع ───── */
-const TABS={home:HomeScreen,games:GamesScreen,lane:LaneTab,store:StoreScreen,board:LeaderboardScreen,myself:MyselfScreen,chats:ChatsScreen,users:()=>UsersScreen(false),panel:PanelScreen},tabEls={};
+const TABS={home:HomeScreen,games:GamesScreen,store:StoreScreen,myself:MyselfScreen,chats:ChatsScreen,users:()=>UsersScreen(false),panel:PanelScreen},tabEls={};
 function openTab(k){
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
- if(!tabEls[k]){tabEls[k]=TABS[k]();if(k==='board')tabEls[k].querySelectorAll('.backib').forEach(x=>x.style.display='none')}push(tabEls[k],true);
+ if(!tabEls[k])tabEls[k]=TABS[k]();push(tabEls[k],true);
 }
 async function bootTabs(){
  /* صفحه‌ی آماده‌سازی: همه‌چیز (چت‌روم، بازی‌ها، فروشگاه، خودم) قبل از ورود کاربر بالا میاد */
@@ -5006,8 +4408,7 @@ async function bootTabs(){
  try{m=await api('/api/social/me')}catch(e){}
  window.IS_STAFF=!!(m&&m.is_support);
  if(!m||!m.is_support){
-  /* بازی نبرد لاین‌ها فعلاً فقط برای پشتیبانی؛ کاربران عادی تب آن را نمی‌بینند. */
-  ['lane','chats','users','panel'].forEach(rm);
+  ['chats','users','panel'].forEach(rm);
  }else{
   if(!(m.perms||[]).includes('group_msgs'))rm('chats');
   if(!(m.perms||[]).includes('panel'))rm('panel');
@@ -5020,7 +4421,7 @@ async function bootTabs(){
   const ic=b.querySelector('i[data-ce]');if(ic){const id=ic.getAttribute('data-ce');ic.replaceChildren(ceI(id,26))}
  });
  /* داده‌ی سرور رو از قبل گرم می‌کنیم و همه‌ی تب‌ها همین الان ساخته میشن تا دیتاشون بیاد */
- const warm=['/api/myself','/api/social/store/catalog','/api/social/leaderboard','/api/game/crash/state'].map(u=>api(u).catch(()=>null));
+ const warm=['/api/myself','/api/social/store/catalog','/api/game/crash/state'].map(u=>api(u).catch(()=>null));
  for(const k of keys){try{if(!tabEls[k])tabEls[k]=TABS[k]()}catch(e){console.error(e)}}
  const loading=()=>keys.some(k=>tabEls[k]&&[...tabEls[k].querySelectorAll('.empty')].some(e=>/^در حال/.test(e.textContent||'')));
  const t0=performance.now();
@@ -5766,18 +5167,6 @@ async def _social_take_quota(c, uid, user, col, maxn, label):
         uid, _social_day(), maxn)
     if r is None:
         raise _ApiError(f"سهمیه‌ی {label} امروزت تموم شده (روزی {maxn} تا)؛ فردا دوباره می‌تونی", 429)
-
-
-async def _g_leaderboard(qs, user):
-    # لیدربرد مینی‌اپ دقیقاً همون لیدربرد ربات است (از _top_rows می‌خونه):
-    # پولدارها (موجودی جیب)، بیشترین سطح‌ها و فامیل‌سالارها؛ نه جمع کل دارایی.
-    def pack(rows, col):
-        return [{"user_id": int(r["user_id"]), "name": r.get("name") or "کاربر",
-                 "username": r.get("username"), "value": int(r.get(col) or 0)} for r in rows]
-    rich = pack(await _top_rows("rich"), "balance")
-    return _j({"assets": rich, "rich": rich,
-               "lvl": pack(await _top_rows("lvl"), "lvl"),
-               "fam": pack(await _top_rows("fam"), "fam")})
 
 
 async def _social_me(qs, user):
@@ -8230,18 +7619,9 @@ _GAME_POST = {"/api/game/crash/start": _p_game_crash_start, "/api/game/crash/cas
 
 
 async def _social_store_catalog(qs, user):
-    """کاتالوگ فروشگاه مینی‌اپ: گیفت استارزی + بسته‌های پول بازی."""
-    tiers = []
-    for tier in (15, 25, 50, 100):
-        price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-        if not price:
-            olds = await pool.fetch("SELECT item_key,price FROM gift_prices WHERE item_key=ANY($1::text[])", [x[0] for x in GIFT_TIERS[tier]])
-            price = max((int(r["price"]) for r in olds), default=0)
-        tiers.append({"tier": tier, "price": price,
-                      "items": [{"key": k, "name": n, "emoji": fb} for k, n, _e, fb in GIFT_TIERS[tier]]})
-    return _j({"tiers": tiers,
-               "packages": [{"amount": a, "price": p, "title": t} for a, p, t in BUY_PACKAGES],
-               "gift_card": GIFT_CARD, "gift_owner": BUY_CARD_OWNER, "buy_card": BUY_CARD, "buy_owner": BUY_CARD_OWNER})
+    """کاتالوگ فروشگاه مینی‌اپ: فقط بسته‌های پول بازی."""
+    return _j({"packages": [{"amount": a, "price": p, "title": t} for a, p, t in BUY_PACKAGES],
+               "buy_card": BUY_CARD, "buy_owner": BUY_CARD_OWNER})
 
 
 async def _social_store_order(b, user):
@@ -8281,60 +7661,6 @@ async def _social_store_order(b, user):
         return refs, file_id
 
     await upsert_user(uid, str(user.get("first_name") or "کاربر"))
-    if kind == "gift":
-        key = str(b.get("key") or "")
-        if key not in GIFT_ITEMS:
-            raise _ApiError("گیفت نامعتبر است.")
-        tier, name, _eid, fb = GIFT_ITEMS[key]
-        price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0) \
-            or int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", key) or 0)
-        if price <= 0:
-            raise _ApiError("قیمت این گیفت هنوز توسط پشتیبانی ثبت نشده.")
-        text = str(b.get("gift_text") or "").strip()
-        if len(text) > 250:
-            raise _ApiError("متن گیفت حداکثر ۲۵۰ کاراکتر باشد.")
-        rcp = str(b.get("recipient") or "").strip().replace("https://t.me/", "").lstrip("@")
-        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", rcp):
-            raise _ApiError("یوزرنیم گیرنده معتبر نیست.")
-        anonymous = bool(b.get("anonymous"))
-        tracking = "FG" + datetime.now().strftime("%y%m%d") + str(random.randint(100000, 999999))
-        now = time.time()
-        oid = await pool.fetchval("""INSERT INTO gift_orders
-            (tracking_code,user_id,tier,item_key,item_name,gift_text,recipient_username,price,status,created_at,anonymous)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10) RETURNING order_id""",
-            tracking, uid, tier, key, name, text, "@" + rcp, price, now, anonymous)
-        dt = datetime.fromtimestamp(now).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-        caption = (f"🎁 <b>سفارش جدید گیفت استارزی (از مینی‌اپ)</b>\n"
-                   f"🔖 شماره پیگیری: <code>{tracking}</code>\n"
-                   f"🎀 اسم سفارش: <b>{html.escape(name)}</b>\n"
-                   f"📦 نوع سفارش: <b>خرید گیفت {tier} استارزی</b>\n"
-                   f"💳 قیمت سفارش: <b>{price:,} تومان</b>\n"
-                   f"🕒 زمان سفارش: <code>{dt}</code>\n"
-                   f"🕶 نوع ارسال: <b>{'ناشناس' if anonymous else 'با اسم فرستنده'}</b>\n"
-                   f"👤 گیرنده: <b>@{html.escape(rcp)}</b>\n"
-                   f"✍️ متن گیفت: <b>{html.escape(text or 'بدون متن')}</b>\n"
-                   f"🆔 سفارش‌دهنده: <code>{uid}</code> ({full} / {uname})\n"
-                   f"🧾 کد سفارش: <code>#{oid}</code>\n"
-                   f"📌 وضعیت: ⏳ در انتظار بررسی")
-        kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ تایید سفارش", callback_data=f"gvr:ok:{oid}"),
-                                    InlineKeyboardButton("❌ رد سفارش", callback_data=f"gvr:no:{oid}")]])
-        refs, file_id = await deliver(caption, kb)
-        if not refs:
-            await pool.execute("DELETE FROM gift_orders WHERE order_id=$1", oid)
-            raise _ApiError("ارسال سفارش به پشتیبانی ناموفق بود؛ دوباره تلاش کن.", 503)
-        await pool.execute("UPDATE gift_orders SET msg_refs=$2, receipt_file_id=$3 WHERE order_id=$1", oid, json.dumps(refs), file_id)
-        try:
-            m2 = await BOT_REF.send_photo(GIFT_CHANNEL, file_id, caption=caption, parse_mode="HTML", reply_markup=kb)
-            refs.append([m2.chat_id, m2.message_id])
-            await pool.execute("UPDATE gift_orders SET msg_refs=$2 WHERE order_id=$1", oid, json.dumps(refs))
-        except Exception:
-            log.warning("store gift order channel delivery failed", exc_info=True)
-        try:
-            await BOT_REF.send_message(uid, f"✅ سفارش گیفتت ثبت شد!\n🔖 شماره پیگیری: {tracking}\n📦 {name} · {tier} استارزی\nنتیجه بررسی پشتیبانی بهت اعلام می‌شه.")
-        except Exception:
-            pass
-        return _j({"ok": True, "message": f"سفارش ثبت شد و برای پشتیبانی رفت ✅ پیگیری: {tracking}"})
-
     if kind == "money":
         try:
             i = int(b.get("index"))
@@ -8366,7 +7692,7 @@ async def _social_store_order(b, user):
     raise _ApiError("نوع سفارش نامعتبر است.")
 
 
-_SOCIAL_GET={"/api/social/room/gamechat":_social_gamechat_get,"/api/social/leaderboard":_g_leaderboard,"/api/social/me":_social_me,"/api/social/feed":_social_feed,"/api/social/stories":_social_stories,"/api/social/profile":_social_profile,"/api/social/room":_social_room,"/api/social/room/poison":_social_poison_state,"/api/social/room/carrom":_social_carrom_state,"/api/social/media":_social_media_get,"/api/social/emoji":_social_emoji_image,"/api/social/emojipack":_social_emoji_pack,"/api/social/comments":_social_comments,"/api/social/store/catalog":_social_store_catalog}
+_SOCIAL_GET={"/api/social/room/gamechat":_social_gamechat_get,"/api/social/me":_social_me,"/api/social/feed":_social_feed,"/api/social/stories":_social_stories,"/api/social/profile":_social_profile,"/api/social/room":_social_room,"/api/social/room/poison":_social_poison_state,"/api/social/room/carrom":_social_carrom_state,"/api/social/media":_social_media_get,"/api/social/emoji":_social_emoji_image,"/api/social/emojipack":_social_emoji_pack,"/api/social/comments":_social_comments,"/api/social/store/catalog":_social_store_catalog}
 async def _social_subscription_receipt(b, user):
     """ارسال رسید اشتراک ۳۰ روزه به مدیران برای بررسی دستی."""
     uid = int(user["id"])
@@ -8935,7 +8261,6 @@ def welcome_keyboard(bot_username: str = "") -> InlineKeyboardMarkup:
     rows += [
         [btn("زیرمجموعه‌گیری", "success", icon=REF_EID, callback_data="rf:open")],
         [btn("خرید پول بازی", "primary", icon=EID_MONEY, callback_data="bu:menu")],
-        [btn("خرید گیفت استارزی", "primary", icon="5228972255945437745", callback_data="gft:store")],
         [btn("📖 راهنما", "primary", callback_data="guide:open")],
     ]
     if bot_username:
@@ -10522,10 +9847,10 @@ TOP_LVL_EID = "5192964134899047657"
 
 
 async def _top_rows(kind: str):
-    """منبع واحد لیدربرد: هم پیام «لیدربرد» ربات و هم لیدربرد مینی‌اپ از همین‌جا می‌خونن (rich | lvl | fam)."""
+    """منبع لیدربرد ربات (rich | lvl | fam). سطح این رتبه‌بندی بر اساس سطح حساب و تعداد پیام‌هاست، نه سطح کاراکتر."""
     if kind == "lvl":
-        rows = await pool.fetch("SELECT user_id, name, username, edu_units, edu_degree FROM users WHERE edu_units > 0 AND user_id <> ALL($1::bigint[]) ORDER BY edu_degree DESC, edu_units DESC LIMIT 10", list(ADMIN_IDS))
-        return [dict(r, lvl=edu_level(r["edu_units"], r["edu_degree"])) for r in rows]
+        rows = await pool.fetch("SELECT user_id, name, username, msg_total FROM users WHERE msg_total > 0 AND user_id <> ALL($1::bigint[]) ORDER BY msg_total DESC, user_id ASC LIMIT 10", list(ADMIN_IDS))
+        return [dict(r, lvl=msg_level(r["msg_total"])) for r in rows]
     if kind == "fam":
         return [dict(r) for r in await family_leaders(10)]
     rows = await pool.fetch("SELECT user_id, name, username, balance FROM users WHERE balance > 0 AND user_id <> ALL($1::bigint[]) ORDER BY balance DESC LIMIT 10", list(ADMIN_IDS))
@@ -10533,7 +9858,7 @@ async def _top_rows(kind: str):
 
 
 async def _top_view(kind: str, ids: bool):
-    """متن و دکمه‌های لیدربرد: kind = rich (پولدارها) | lvl (بیشترین سطح‌ها) | fam (فامیل‌سالارها)."""
+    """متن و دکمه‌های لیدربرد ربات: kind = rich (پولدارها) | lvl (سطح حساب) | fam (فامیل‌سالارها)."""
     def kb_for(cur: str):
         opts = {"rich": ("پولدارها", TOP_RICH_EID), "lvl": ("بیشترین سطح‌ها", TOP_LVL_EID), "fam": ("فامیل‌سالارها", None)}
         return InlineKeyboardMarkup([[btn(("👨‍👩‍👧 " if k == "fam" else "") + opts[k][0], "primary", icon=opts[k][1], callback_data=f"tp:{k}") if opts[k][1] else btn("👨‍👩‍👧 " + opts[k][0], "primary", callback_data=f"tp:{k}") for k in opts if k != cur]])
@@ -22565,7 +21890,7 @@ async def support_emoji_code_request(update: Update, context: ContextTypes.DEFAU
 async def emoji_ids_auto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """هر پیام پی‌وی که ایموجی پرمیوم داره (حتی فورواردشده از پیام‌های ذخیره‌شده) رو فوری با آیدی‌ها جواب میده."""
     ud = context.user_data or {}
-    if any(k in ud for k in ("await_jobs", "adm", "support_add_wait", "bank_action", "buy_wait", "gift_order", "acc_transfer")):
+    if any(k in ud for k in ("await_jobs", "adm", "support_add_wait", "bank_action", "buy_wait", "acc_transfer")):
         return   # وسط یه جریان دیگه‌ست؛ دخالت نکن
     await emoji_ids(update, context)
 
@@ -22908,13 +22233,11 @@ def _pm_group_only_text(text: str) -> bool:
 
 
 async def purchase_cancel_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """نوشتن «لغو/انصراف» وسط خرید (گیفت یا پول بازی) خرید رو لغو می‌کنه."""
+    """نوشتن «لغو/انصراف» وسط خرید پول بازی رو لغو می‌کنه."""
     msg = update.effective_message
     t = ((msg.text or "") if msg else "").replace("\u200c", "").replace(" ", "").strip()
     if t not in ("لغو", "انصراف", "لغوخرید", "انصرافازخرید"):
         return False
-    if context.user_data.pop("gift_order", None) is not None:
-        await msg.reply_text(B("❌ خرید گیفت لغو شد."), parse_mode="HTML"); return True
     if context.user_data.pop("buy_wait", None) is not None:
         await msg.reply_text(B("❌ خرید پول بازی لغو شد."), parse_mode="HTML"); return True
     return False
@@ -22928,8 +22251,6 @@ async def on_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if await jagsal_private_custom(update, context):
         return
     if await support_add_input(update, context):
-        return
-    if await gift_text_input(update, context):
         return
     if await event_text(update, context, msg.text or ""):
         return
@@ -32503,8 +31824,7 @@ def admin_menu_kb(user_id: int | None = None) -> InlineKeyboardMarkup:
     add(("broadcast", btn("📢 پیام همگانی", "primary", callback_data="ad:bc")),
         ("stats", btn("📊 آمار", "primary", callback_data="ad:stats")))
     add(("group_msgs", btn("👁 پیام‌های گروه‌ها", "primary", callback_data="ad:gm")))
-    add(("giveaway", btn("🎁 قرعه‌کشی", "success", callback_data="ad:gw")),
-        ("pay", btn("🎁 تنظیم قیمت گیفت‌ها", "success", callback_data="ad:giftprices")))
+    add(("giveaway", btn("🎁 قرعه‌کشی", "success", callback_data="ad:gw")))
     add(("emoji", btn("📦 پک ایموجی پرمیوم بات", "success", callback_data="ad:emojipack")))
     add(("quiz_add", btn("❓ طرح سوال درسی", "primary", callback_data="ad:qz")),
         ("bet_odds", btn("🎰 ضرایب برد و باخت بت", "primary", callback_data="ad:odds")))
@@ -32518,7 +31838,7 @@ _ADMIN_ACT_PERM = {
     "money": "money_sub", "money_add": "money_add", "jagh": "jagh_sub", "jagh_add": "jagh_add",
     "gm": "group_msgs", "gl": "group_msgs", "gu0": "group_msgs", "gu": "group_msgs",
     "ban": "ban", "unban": "unban", "task_daily": "task_daily", "task_weekly": "task_weekly",
-    "toggle": "bot_toggle", "stats": "stats", "bc": "broadcast", "bcgo": "broadcast", "slist": "staff_list", "gw": "giveaway", "giftprices": "pay", "giftprice": "pay", "qz": "quiz_add",
+    "toggle": "bot_toggle", "stats": "stats", "bc": "broadcast", "bcgo": "broadcast", "slist": "staff_list", "gw": "giveaway", "qz": "quiz_add",
     "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
 }
 
@@ -32526,8 +31846,6 @@ _ADMIN_ACT_PERM = {
 def _adm_state_perm(st: dict):
     """دسترسی لازم برای مرحله‌ی در حال انجام (اگه وسط کار دسترسی گرفته بشن، ادامه نمی‌دن)."""
     act = st.get("act")
-    if act == "gift_price":
-        return "pay"
     if act == "bet_odds":
         return "bet_odds"
     if act == "quiz_add":
@@ -32895,23 +32213,6 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
         except Exception:
             pass
-    elif act == "giftprices":
-        rows = []
-        for tier in (15, 25, 50, 100):
-            price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-            label = f"⭐ {tier} استارزی — {price:,} تومان" if price else f"⭐ {tier} استارزی — قیمت ثبت نشده"
-            rows.append([btn(label, "primary", callback_data=f"ad:giftprice:{tier}")])
-        rows.append([btn("🔙 برگشت به پنل", callback_data="ad:menu")])
-        await q.edit_message_text("🎁 <b>تنظیم قیمت گیفت‌ها</b>\n\nبسته‌ای که می‌خوای قیمتش رو تغییر بدی انتخاب کن:", parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows))
-    elif act == "giftprice":
-        try:
-            tier = int(parts[2])
-        except (IndexError, ValueError):
-            return
-        if tier not in (15, 25, 50, 100):
-            return
-        context.user_data["adm"] = {"act": "gift_price", "step": "price", "tier": tier}
-        await q.edit_message_text(f"⭐ تنظیم قیمت بسته {tier} استارزی\n\nقیمت جدید رو به تومان و فقط به‌صورت عدد بفرست.\nبرای لغو بنویس «لغو».", reply_markup=CANCEL_KB)
     elif act in ("menu", "cancel"):
         context.user_data.pop("adm", None)
         await q.edit_message_text(admin_menu_text(), reply_markup=admin_menu_kb(q.from_user.id))
@@ -33263,22 +32564,6 @@ async def admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         context.user_data.pop("adm", None)
         text, kb = _odds_panel()
         await msg.reply_text("✅ ذخیره شد.\n\n" + text, parse_mode="HTML", reply_markup=kb)
-        return True
-    if act == "gift_price":
-        raw = (msg.text or "").strip().replace(",", "").replace("٬", "")
-        if st.get("step") != "price" or not raw.isdigit() or int(raw) <= 0:
-            await msg.reply_text("قیمت معتبر نیست؛ فقط یک عدد مثبت به تومان بفرست.", reply_markup=CANCEL_KB)
-            return True
-        tier = int(st["tier"])
-        price = int(raw)
-        keys = [f"tier_{tier}"] + [item[0] for item in GIFT_TIERS[tier]]
-        for key in keys:
-            await pool.execute(
-                "INSERT INTO gift_prices(item_key,price,updated_by,updated_at) VALUES($1,$2,$3,$4) "
-                "ON CONFLICT(item_key) DO UPDATE SET price=EXCLUDED.price,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at",
-                key, price, user.id, time.time())
-        context.user_data.pop("adm", None)
-        await msg.reply_text(f"✅ قیمت همه‌ی گیفت‌های بسته {tier} استارزی روی {price:,} تومان تنظیم شد.", reply_markup=admin_menu_kb(user.id))
         return True
     if act == "gw":
         return await gw_admin_input(update, context, st)
@@ -36744,7 +36029,6 @@ def main_menu_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
             [kbtn("خرید پول بازی", "success", EID_MONEY)],
-            [kbtn("خرید گیفت استارزی", "primary", "5228972255945437745")],
             [kbtn("زیرمجموعه‌گیری", "primary", REF_EID), kbtn("خودم", "danger", EID_TROPHY)],
             [kbtn("بانک", None, BANK_EMOJIS[0]), kbtn("تسک‌ها", None, EID_TROPHY)],
         ],
@@ -36767,9 +36051,6 @@ async def menu_text_router(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await buy_cmd(update, context)
         return True
     _tt = t.replace(" ", "").replace("ي", "ی").replace("ك", "ک")
-    if _tt in ("خریدگیفتاستارزی", "گیفتاستارزی", "گیفت") or ("گیفت" in _tt and "استارز" in _tt and len(_tt) <= 30):
-        await gift_store_cmd(update, context)
-        return True
     if t == "زیرمجموعهگیری":
         await referral_cmd(update, context)
         return True
@@ -36936,288 +36217,6 @@ async def purchase_review_cb(update: Update, context: ContextTypes.DEFAULT_TYPE)
         log.warning("purchase result notify failed", exc_info=True)
 
 
-# ───────────────────── سفارش گیفت استارزی ─────────────────────
-GIFT_CHANNEL = "@foxfrenzy_gift"
-GIFT_CARD = "6219861851160068"
-GIFT_EMOJI = "5228972255945437745"
-GIFT_TIERS = {
-    15: [("teddy", "تدی", "5206502842478638898", "🧸"), ("heart", "قلب", None, "💝")],
-    25: [("rose", "گل رز", "5363938656874673963", "🌹"), ("present", "کادو", "5449800250032143374", "🎁")],
-    50: [("cake", "کیک", "5452055425690123301", "🎂"), ("bouquet", "دسته گل", None, "💐"),
-         ("spaceship", "سفینه", "5418279291773282421", "🚀")],
-    100: [("trophy", "جام", None, "🏆"), ("diamond", "الماس", None, "💎"), ("ring", "حلقه", None, "💍")],
-}
-GIFT_ITEMS = {k: (tier, name, eid, fallback) for tier, items in GIFT_TIERS.items() for k, name, eid, fallback in items}
-
-
-def gift_emoji(eid, fallback):
-    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>' if eid else fallback
-
-
-async def gift_store_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    rows = []
-    lines = [f'{gift_emoji(GIFT_EMOJI, "🎁")} <b>خرید گیفت استارزی</b>', '',
-             'یکی از بسته‌های گیفت رو انتخاب کن:']
-    for tier in (15, 25, 50, 100):
-        tier_price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-        if not tier_price:
-            old_prices = await pool.fetch("SELECT item_key,price FROM gift_prices WHERE item_key=ANY($1::text[])", [x[0] for x in GIFT_TIERS[tier]])
-            tier_price = max((int(r["price"]) for r in old_prices), default=0)
-        lines.append(f'⭐ <b>گیفت {tier} استارزی</b> — ' + (f'{tier_price:,} تومان' if tier_price else 'قیمت اعلام‌نشده'))
-        rows.append([btn(f"خرید گیفت {tier} استارزی", "success" if tier == 100 else "primary",
-                         icon=GIFT_EMOJI, callback_data=f"gft:tier:{tier}")])
-    rows.append([btn("بازگشت به منو", "primary", icon=EID_BACK, callback_data="gft:home")])
-    await send_html(context.bot, update.effective_user.id, B("\\n".join(lines)),
-                    reply_markup=InlineKeyboardMarkup(rows))
-
-
-async def gift_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    if q.message.chat.type != "private":
-        await q.answer("سفارش گیفت فقط در پی‌وی ربات انجام می‌شه.", show_alert=True)
-        return
-    parts = q.data.split(":")
-    action = parts[1]
-    if action == "home":
-        await q.answer()
-        context.user_data.pop("gift_order", None)
-        await edit_html(q, welcome_ok(), welcome_keyboard((await context.bot.get_me()).username or ""))
-        return
-    if action == "store":
-        await q.answer()
-        context.user_data.pop("gift_order", None)
-        await gift_store_edit(q, context)
-        return
-    if action == "tier":
-        tier = int(parts[2])
-        if tier not in GIFT_TIERS:
-            await q.answer("بسته نامعتبر است.", show_alert=True)
-            return
-        await q.answer()
-        rows = []
-        for key, name, eid, fallback in GIFT_TIERS[tier]:
-            price = await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}")
-            if not price:
-                price = await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", key)
-            price = int(price or 0)
-            label = f"{fallback} {name} · {price:,} تومان" if price else f"{fallback} {name} · قیمت اعلام‌نشده"
-            rows.append([btn(label, "primary", icon=eid, callback_data=f"gft:item:{key}")])
-        rows.append([btn("برگشت", "primary", icon=EID_BACK, callback_data="gft:back")])
-        await edit_html(q, f"⭐ <b>انتخاب گیفت {tier} استارزی</b>\n\nنوع گیفت رو انتخاب کن:", InlineKeyboardMarkup(rows))
-    elif action == "back":
-        await q.answer()
-        class Dummy: pass
-        d = Dummy(); d.effective_user = q.from_user
-        await gift_store_edit(q, context)
-    elif action == "item":
-        key = parts[2]
-        if key not in GIFT_ITEMS: return
-        tier, name, eid, fallback = GIFT_ITEMS[key]
-        price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-        if not price:
-            price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", key) or 0)
-        if price <= 0:
-            await q.answer("قیمت این گیفت هنوز توسط پشتیبانی ثبت نشده.", show_alert=True)
-            return
-        await q.answer()
-        context.user_data["gift_order"] = {"stage": "anon", "tier": tier, "key": key,
-                                           "name": name, "price": price, "anonymous": False}
-        kb = InlineKeyboardMarkup([
-            [btn("🕶 ناشناس", "primary", callback_data="gft:anon:1"),
-             btn("👤 با اسم خودم", "success", callback_data="gft:anon:0")],
-            [btn("انصراف", "danger", callback_data="gft:cancel")],
-        ])
-        await edit_html(q, f"{gift_emoji(eid, fallback)} <b>{html.escape(name)}</b>\n"
-                           f"💳 قیمت: <b>{price:,} تومان</b>\n\n"
-                           "🕶 گیفت <b>ناشناس</b> فرستاده بشه یا با اسم خودت؟",
-                        kb)
-    elif action == "anon":
-        data = context.user_data.get("gift_order")
-        if not data or data.get("stage") != "anon":
-            await q.answer("مرحله سفارش منقضی شده است.", show_alert=True)
-            return
-        await q.answer()
-        data["anonymous"] = parts[2] == "1"
-        data["stage"] = "gift_text"
-        _, _, eid, fallback = GIFT_ITEMS[data["key"]]
-        kb = InlineKeyboardMarkup([
-            [btn("بدون متن", "primary", callback_data="gft:text:none")],
-            [btn("انصراف", "danger", callback_data="gft:cancel")],
-        ])
-        await edit_html(q, f"{gift_emoji(eid, fallback)} <b>{html.escape(data['name'])}</b>\n"
-                           f"💳 قیمت: <b>{data['price']:,} تومان</b>\n"
-                           f"🕶 نوع ارسال: <b>{'ناشناس' if data['anonymous'] else 'با اسم خودت'}</b>\n\n"
-                           "✍️ متن دلخواهت برای همراه گیفت رو بفرست؛ یا گزینه «بدون متن» رو بزن.",
-                        kb)
-    elif action == "text" and parts[2] == "none":
-        data = context.user_data.get("gift_order")
-        if not data or data.get("stage") != "gift_text":
-            await q.answer("مرحله سفارش منقضی شده است.", show_alert=True)
-            return
-        await q.answer()
-        data["gift_text"] = ""
-        data["stage"] = "recipient"
-        await edit_html(q, "👤 حالا <b>یوزرنیم گیرنده</b> رو بفرست (با @ یا بدون @).", InlineKeyboardMarkup([[btn("❌ انصراف از خرید", "danger", callback_data="gft:cancel")]]))
-    elif action == "cancel":
-        await q.answer()
-        context.user_data.pop("gift_order", None)
-        await edit_html(q, "❌ خرید گیفت لغو شد. هر زمان خواستی دوباره از منو اقدام کن.",
-                        InlineKeyboardMarkup([[btn("رفتن به خرید گیفت", "success", callback_data="gft:home")]]))
-
-
-async def gift_store_edit(q, context):
-    rows = []
-    lines = [f'{gift_emoji(GIFT_EMOJI, "🎁")} <b>خرید گیفت استارزی</b>', '', 'یکی از بسته‌های گیفت رو انتخاب کن:']
-    for tier in (15, 25, 50, 100):
-        price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-        if not price:
-            old_prices = await pool.fetch("SELECT item_key,price FROM gift_prices WHERE item_key=ANY($1::text[])", [x[0] for x in GIFT_TIERS[tier]])
-            price = max((int(r["price"]) for r in old_prices), default=0)
-        lines.append(f"⭐ <b>{tier} استارزی</b> — " + (f"{price:,} تومان" if price else "قیمت اعلام‌نشده"))
-        rows.append([btn(f"خرید گیفت {tier} استارزی", "primary", icon=GIFT_EMOJI, callback_data=f"gft:tier:{tier}")])
-    rows.append([btn("بازگشت به منو", "primary", icon=EID_BACK, callback_data="gft:home")])
-    await edit_html(q, B("\\n".join(lines)), InlineKeyboardMarkup(rows))
-
-
-async def gift_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    msg = update.effective_message
-    data = context.user_data.get("gift_order")
-    if not msg or not msg.text or not data:
-        return False
-    stage = data.get("stage")
-    if stage == "gift_text":
-        value = msg.text.strip()
-        if len(value) > 250:
-            await msg.reply_text("متن گیفت حداکثر ۲۵۰ کاراکتر باشه.")
-            return True
-        data["gift_text"] = value
-        data["stage"] = "recipient"
-        await msg.reply_text("👤 حالا یوزرنیم گیرنده رو بفرست (با @ یا بدون @).", reply_markup=InlineKeyboardMarkup([[btn("❌ انصراف از خرید", "danger", callback_data="gft:cancel")]]))
-        return True
-    if stage == "recipient":
-        username = msg.text.strip().replace("https://t.me/", "").lstrip("@")
-        if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
-            await msg.reply_text("یوزرنیم معتبر نیست؛ فقط حروف انگلیسی، عدد و _ (حداقل ۵ کاراکتر) بفرست.")
-            return True
-        data["recipient"] = "@" + username
-        data["stage"] = "receipt"
-        await msg.reply_text(f"💳 مبلغ سفارش: {data['price']:,} تومان\n"
-                             f"شماره کارت: <code>{GIFT_CARD}</code>\n\n"
-                             "بعد از پرداخت، <b>عکس رسید بانکی</b> رو همینجا ارسال کن.",
-                             parse_mode="HTML", reply_markup=InlineKeyboardMarkup([[btn("❌ انصراف از خرید", "danger", callback_data="gft:cancel")]]))
-        return True
-    return False
-
-
-async def gift_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    msg, user = update.effective_message, update.effective_user
-    data = context.user_data.get("gift_order")
-    if not data or data.get("stage") != "receipt" or not msg:
-        return False
-    if not msg.photo:
-        await msg.reply_text("لطفاً عکس رسید پرداخت رو به‌صورت تصویر ارسال کن.")
-        return True
-    tracking = "FG" + datetime.now().strftime("%y%m%d") + str(random.randint(100000, 999999))
-    now = time.time()
-    anonymous = bool(data.get("anonymous"))
-    order_id = await pool.fetchval("""INSERT INTO gift_orders
-        (tracking_code,user_id,tier,item_key,item_name,gift_text,recipient_username,price,status,receipt_file_id,created_at,anonymous)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9,$10,$11) RETURNING order_id""",
-        tracking, user.id, data["tier"], data["key"], data["name"], data.get("gift_text", ""),
-        data["recipient"], data["price"], msg.photo[-1].file_id, now, anonymous)
-    context.user_data.pop("gift_order", None)
-    dt = datetime.fromtimestamp(now).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-    uname = ("@" + user.username) if user.username else "ندارد"
-    caption = (f"🎁 <b>سفارش جدید گیفت استارزی</b>\n"
-               f"🔖 شماره پیگیری: <code>{tracking}</code>\n"
-               f"🎀 اسم سفارش: <b>{html.escape(data['name'])}</b>\n"
-               f"📦 نوع سفارش: <b>خرید گیفت {data['tier']} استارزی</b>\n"
-               f"💳 قیمت سفارش: <b>{data['price']:,} تومان</b>\n"
-               f"🕒 زمان سفارش: <code>{dt}</code>\n"
-               f"🕶 نوع ارسال: <b>{'ناشناس' if anonymous else 'با اسم فرستنده'}</b>\n"
-               f"👤 گیرنده: <b>{html.escape(data['recipient'])}</b>\n"
-               f"✍️ متن گیفت: <b>{html.escape(data.get('gift_text') or 'بدون متن')}</b>\n"
-               f"🆔 سفارش‌دهنده: <code>{user.id}</code> ({html.escape(uname)})\n"
-               f"🧾 کد سفارش: <code>#{order_id}</code>\n"
-               f"📌 وضعیت: ⏳ در انتظار بررسی")
-    kb = InlineKeyboardMarkup([[btn("✅ تایید سفارش", "success", callback_data=f"gvr:ok:{order_id}"),
-                                btn("❌ رد سفارش", "danger", callback_data=f"gvr:no:{order_id}")]])
-    refs = []
-    sent_support = 0
-    targets = [a for a in (set(OWNER_IDS) | set(STAFF)) if has_perm(a, "pay")]
-    for aid in targets:
-        try:
-            m = await context.bot.send_photo(aid, msg.photo[-1].file_id, caption=caption,
-                                             parse_mode="HTML", reply_markup=kb)
-            refs.append([aid, m.message_id])
-            sent_support += 1
-        except Exception:
-            log.warning("gift order support notification failed for %s", aid, exc_info=True)
-    channel_ok = False
-    try:
-        m = await context.bot.send_photo(GIFT_CHANNEL, msg.photo[-1].file_id,
-                                         caption=caption, parse_mode="HTML", reply_markup=kb)
-        refs.append([m.chat_id, m.message_id])
-        channel_ok = True
-    except Exception:
-        log.exception("gift order channel delivery failed")
-    if refs:
-        await pool.execute("UPDATE gift_orders SET msg_refs=$2 WHERE order_id=$1", order_id, json.dumps(refs))
-    await send_html(context.bot, user.id,
-        B(f"✅ سفارش گیفتت ثبت شد!\n\n🔖 شماره پیگیری: <code>{tracking}</code>\n"
-          f"📦 {html.escape(data['name'])} · {data['tier']} استارزی\n"
-          f"🕶 {'ناشناس' if anonymous else 'با اسم خودت'}\n"
-          f"🕒 {dt}\n\nنتیجه بررسی پشتیبانی بهت اطلاع داده می‌شه."))
-    if not sent_support or not channel_ok:
-        log.error("gift order %s delivery status: support=%s channel=%s", tracking, sent_support, channel_ok)
-    return True
-
-
-async def gift_review_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    if not has_perm(q.from_user.id, "pay"):
-        await q.answer("دسترسی بررسی سفارش گیفت رو نداری.", show_alert=True)
-        return
-    _, act, oid_s = q.data.split(":")
-    oid = int(oid_s)
-    row = await pool.fetchrow("""UPDATE gift_orders SET status=$2,reviewed_by=$3,reviewed_at=$4
-        WHERE order_id=$1 AND status='pending' RETURNING user_id,tracking_code,item_name,msg_refs""",
-        oid, "approved" if act == "ok" else "rejected", q.from_user.id, time.time())
-    if not row:
-        await q.answer("این سفارش قبلاً بررسی شده.", show_alert=True)
-        return
-    await q.answer("ثبت شد.")
-    approved = act == "ok"
-    new_status = "✅ تایید شد" if approved else "❌ رد شد"
-    caption = (q.message.caption_html or "").replace("⏳ در انتظار بررسی", new_status)
-    caption += f"\n👮 بررسی‌کننده: {html.escape(q.from_user.full_name)}"
-    try:
-        refs = json.loads(row["msg_refs"] or "[]")
-    except Exception:
-        refs = []
-    if not refs:
-        refs = [[q.message.chat_id, q.message.message_id]]
-    for cid, mid in refs:   # پیام پشتیبان‌ها و کانال هر دو آپدیت میشن و دکمه‌ها برمی‌دارن
-        try:
-            await context.bot.edit_message_caption(chat_id=cid, message_id=mid, caption=caption,
-                                                   parse_mode="HTML", reply_markup=InlineKeyboardMarkup([]))
-        except Exception:
-            log.warning("gift review edit failed for %s/%s", cid, mid, exc_info=True)
-    if approved:
-        ok_e = gift_emoji("5397818149179502406", "✅")
-        gift_e = gift_emoji(GIFT_EMOJI, "🎁")
-        trophy_e = gift_emoji(EID_TROPHY, "🏆")
-        fire_e = gift_emoji("5987616823636401062", "🔥")
-        money_e = gift_emoji(EID_MONEY, "💰")
-        text = B(f"{ok_e} سفارش گیفتت تایید شد {gift_e}\n"
-                 f"🔖 شماره پیگیری: <code>{row['tracking_code']}</code>\n\n"
-                 f"{trophy_e} امیدوارم از خریدتون راضی باشین {fire_e}{money_e}")
-    else:
-        text = B(f"❌ سفارش گیفتت رد شد. برای پیگیری با پشتیبانی تماس بگیر.\n"
-                 f"🔖 شماره پیگیری: <code>{row['tracking_code']}</code>")
-    await send_html(context.bot, row["user_id"], text)
-
-
 async def app_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/app — دکمه‌ی باز کردن مینی‌اپ برای همه."""
     if not WEBAPP_URL.startswith("https://"):
@@ -37226,20 +36225,6 @@ async def app_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(
         "📱 برای ورود به مینی‌اپ (چت‌روم، بازی‌ها، فروشگاه و خودم) دکمه‌ی زیر رو بزن:",
         reply_markup=InlineKeyboardMarkup([[btn("📱 ورود به مینی‌اپ", "success", web_app=WebAppInfo(url=WEBAPP_URL))]]))
-
-
-async def gift_prices_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    uid = update.effective_user.id
-    if not has_perm(uid, "pay"):
-        await update.effective_message.reply_text("دسترسی مدیریت قیمت گیفت رو نداری.")
-        return
-    rows = []
-    for tier in (15, 25, 50, 100):
-        price = int(await pool.fetchval("SELECT price FROM gift_prices WHERE item_key=$1", f"tier_{tier}") or 0)
-        rows.append([btn(f"⭐ {tier} استارزی — {price:,} تومان" if price else f"⭐ {tier} استارزی — ثبت نشده",
-                         "primary", callback_data=f"ad:giftprice:{tier}")])
-    rows.append([btn("🔙 پنل پشتیبانی", callback_data="ad:menu")])
-    await update.effective_message.reply_text("🎁 تنظیم قیمت گیفت‌ها\n\nبرای تغییر، بسته‌ی موردنظر رو انتخاب کن:", reply_markup=InlineKeyboardMarkup(rows))
 
 
 # ═════════════════════════ باس‌فایت گروهی ═════════════════════════
@@ -40521,12 +39506,8 @@ def main():
     app.add_handler(CallbackQueryHandler(referral_cb, pattern=r"^rf:open$"))
     app.add_handler(CallbackQueryHandler(buy_cb, pattern=r"^bu:(home|menu|cancel|pk:\d+)$"))
     app.add_handler(CallbackQueryHandler(purchase_review_cb, pattern=r"^bp:(ok|no):\d+$"))
-    app.add_handler(CallbackQueryHandler(gift_cb, pattern=r"^gft:"))
-    app.add_handler(CallbackQueryHandler(gift_review_cb, pattern=r"^gvr:(ok|no):\d+$"))
     app.add_handler(CommandHandler("app", app_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("miniapp", app_cmd, filters=filters.ChatType.PRIVATE))
-    app.add_handler(CommandHandler("giftprices", gift_prices_cmd, filters=filters.ChatType.PRIVATE))
-    app.add_handler(CommandHandler("giftprice", gift_prices_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(mini_subscription_review_cb, pattern=r"^sub:(ok|no):\d+$"))
     app.add_handler(CallbackQueryHandler(jagsal_cb, pattern=r"^jgs:"))
     app.add_handler(CommandHandler("admin", admin_cmd, filters=filters.ChatType.PRIVATE))
@@ -40548,7 +39529,6 @@ def main():
     app.add_handler(CallbackQueryHandler(gw_cb, pattern=r"^gw:"))
     app.add_handler(CommandHandler("start", start, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("menu", menu_cmd, filters=filters.ChatType.PRIVATE))
-    app.add_handler(CommandHandler("gift", gift_store_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("referral", referral_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("buy", buy_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(check_join, pattern="^check_join$"))
