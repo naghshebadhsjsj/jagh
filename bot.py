@@ -22229,7 +22229,7 @@ def _pm_group_only_text(text: str) -> bool:
     if key in _PM_BLOCK_WORDS or key in CAR_WORDS or key.startswith(("خریدجاسوسی",)):
         return True
     t = norm_word(text).translate(_DIG)
-    return bool(re.fullmatch(r"جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I))
+    return bool(re.fullmatch(r"جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|جینگو\s*تاس\s+.+|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I))
 
 
 async def purchase_cancel_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -24165,6 +24165,9 @@ JINGO_MULT_DEFAULT, JINGO_WIN_DEFAULT = JINGO_MULT, JINGO_WIN_CHANCE
 JINGO_MULT_MIN, JINGO_MULT_MAX = 1.01, 20.0
 JINGO_WIN_MIN, JINGO_WIN_MAX = 0.01, 0.99
 JINGO_COOLDOWN = 15         # ثانیه
+DICE_HL_MULT = 1.8          # تاس بالا/پایین: ضریب برد
+DICE_HL_COOLDOWN = 15       # ثانیه
+DICE_HL_RE = re.compile(r"(?:جینگو\s*)?تاس\s+(بالا|پایین)\s+(.+)", re.S)
 JINGO_RE = re.compile(r"جینگو\s*(?:بت|قمار|شرط\s*بندی)\s*(.*)", re.S)
 
 DICE_EID = "5123323069850452850"
@@ -26194,6 +26197,8 @@ async def casino_main_replace(q, uid: int, extra_rows=None):
 def panel_game(uid: int, game: str):
     if game == "dice":
         rules = (f"{DICE_CE} تاس\n\n۱ نفره: یه عدد ۱ تا ۶ حدس می‌زنی؛ درست بیاد {DICE_NET + 1} برابر پولت رو می‌گیری.\n"
+                 f"یا روی «بالا» (۴ تا ۶) یا «پایین» (۱ تا ۳) شرط ببند؛ درست بیاد ×{DICE_HL_MULT:g} (هر {DICE_HL_COOLDOWN} ثانیه یه بار).\n"
+                 f"میان‌بر: <code>جینگو تاس بالا 10m</code> یا <code>جینگو تاس پایین 100000</code>\n"
                  f"۲ نفره: یه میز تو گروه باز می‌شه، نفر دوم میاد؛ هر کی تاس بالاتر بندازه کل پول رو می‌بره.")
     elif game == "jingo":
         rules = ("🎲 جینگو بت\n\nاول مبلغ شرط رو تعیین می‌کنی، بعد شانستو امتحان می‌کنی! سقف نداره و هر ۱۵ ثانیه یه بار می‌تونی بت کنی.\n"
@@ -26254,8 +26259,10 @@ def panel_amounts(uid: int, game: str, mode: str):
 
 def panel_number(uid: int, amt: int):
     nums = [btn(str(i), "primary", callback_data=f"cz:pd:{uid}:{amt}:{i}") for i in range(1, 7)]
-    kb = InlineKeyboardMarkup([nums[:3], nums[3:], [btn("برگشت", None, icon=EID_BACK, callback_data=f"cz:a:{uid}:dice:1")]])
-    return B(f"{DICE_CE} تاس ۱ نفره — شرط {amt:,} تومن\n\nکدوم عدد میاد؟ یکی رو انتخاب کن 👇"), kb
+    hl = [btn("⬇️ پایین (۱ تا ۳)", "primary", callback_data=f"cz:ph:{uid}:{amt}:l"),
+          btn("⬆️ بالا (۴ تا ۶)", "primary", callback_data=f"cz:ph:{uid}:{amt}:h")]
+    kb = InlineKeyboardMarkup([nums[:3], nums[3:], hl, [btn("برگشت", None, icon=EID_BACK, callback_data=f"cz:a:{uid}:dice:1")]])
+    return B(f"{DICE_CE} تاس ۱ نفره — شرط {amt:,} تومن\n\nکدوم عدد میاد؟ یا بالا/پایین (برد ×{DICE_HL_MULT:g}) 👇"), kb
 
 
 # ───── بازی تکی ─────
@@ -26336,6 +26343,77 @@ async def play_single(bot, context, chat_id: int, user, game: str, bet: int, pic
         record_line = await update_group_record(chat_id, game, user, profit)
         row = await get_user(user.id)
         tail = win_lines(profit - bet, profit, row['balance']) if profit > bet else f"\n{ce('wallet', 1, '💰')} دارایی: {row['balance']:,}"
+        await say(B(text + ("\n" + record_line if record_line else "") + tail))
+        delete_later(bot, chat_id, [m.message_id])
+        await task_event(bot, chat_id, user.id, "casino", name=user.full_name)
+    finally:
+        busy.discard(user.id)
+
+
+async def play_dice_hl(bot, context, chat_id: int, user, bet: int, side: str, reply_to: int | None = None, q=None):
+    """تاس بالا/پایین: پایین = ۱ تا ۳، بالا = ۴ تا ۶؛ درست بیاد ×۱٫۸ برمی‌گرده. هر ۱۵ ثانیه یک بار."""
+    rp = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True) if reply_to else None
+    again_kb = None
+    if q is not None:
+        again_kb = InlineKeyboardMarkup([
+            [btn("🔄 دوباره", "success", callback_data=f"cz:a:{user.id}:dice:1")],
+            [btn("برگشت", None, icon=EID_BACK, callback_data=f"cz:m:{user.id}")],
+        ])
+
+    async def say(text, kb=None):
+        if q is not None:
+            await edit_html(q, text, kb if kb is not None else again_kb)
+        else:
+            await send_html(bot, chat_id, text, reply_parameters=rp)
+
+    if bet < CASINO_MIN_BET:
+        await say(BP(f"حداقل شرط {CASINO_MIN_BET:,} تومنه."))
+        return
+    if bet > CASINO_MAX_BET:
+        await say(BP(_CASINO_MAX_MSG))
+        return
+    busy = _busy(context)
+    if user.id in busy:
+        await say(BP("صبر کن بازی قبلیت تموم شه 😅"))
+        return
+    cds = context.application.bot_data.setdefault("dice_hl_cd", {})
+    left = DICE_HL_COOLDOWN - (time.time() - cds.get(user.id, 0))
+    if left > 0:
+        await say(B(f"{HG_CE} هر {DICE_HL_COOLDOWN} ثانیه یه بار می‌تونی تاس بالا/پایین بزنی؛ {int(left) + 1} ثانیه دیگه."))
+        return
+    cds[user.id] = time.time()   # پیش از هر await، تا دو پیام پشت‌سرهم دوبار حساب نشن
+    await upsert_user(user.id, user.full_name)
+    if await _take(user.id, bet) is None:
+        cds.pop(user.id, None)
+        row = await get_user(user.id)
+        await say(B(f"{ce('wallet', 1, '💰')} دارایی‌ت کافی نیست! موجودی: {row['balance']:,} تومن"))
+        return
+    busy.add(user.id)
+    try:
+        side_fa = "بالا" if side == "h" else "پایین"
+        if q is not None:
+            await edit_html(q, B(f"{DICE_CE} تاس {side_fa} — شرط {bet:,} تومن\n\n{HG_CE} داره می‌چرخه..."), InlineKeyboardMarkup([]))
+        try:
+            m = await bot.send_dice(chat_id, emoji="🎲", reply_parameters=rp)
+            v = m.dice.value
+        except Exception:
+            log.exception("send_dice (high/low) failed")
+            cds.pop(user.id, None)
+            await _cgive(user.id, bet)
+            await say(BP("خطا تو انداختن تاس؛ پولت برگشت."))
+            return
+        await asyncio.sleep(CASINO_WAIT)
+        name = _uname(user)
+        won = (v >= 4) if side == "h" else (v <= 3)
+        payout = int(bet * DICE_HL_MULT) if won else 0
+        if won:
+            await _cgive(user.id, payout)
+            text = f"{DICE_CE} تاس: {v} (انتخاب {side_fa})\n🎉 {name} بردی! +{payout - bet:,} تومن سود"
+        else:
+            text = f"{DICE_CE} تاس: {v} (انتخاب {side_fa})\n😢 {name} باختی! -{bet:,} تومن"
+        record_line = await update_group_record(chat_id, "dice", user, payout)
+        row = await get_user(user.id)
+        tail = win_lines(payout - bet, payout, row['balance']) if payout > bet else f"\n{ce('wallet', 1, '💰')} دارایی: {row['balance']:,}"
         await say(B(text + ("\n" + record_line if record_line else "") + tail))
         delete_later(bot, chat_id, [m.message_id])
         await task_event(bot, chat_id, user.id, "casino", name=user.full_name)
@@ -27278,6 +27356,9 @@ async def casino_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif act == "pd":
         await q.answer()
         await play_single(bot, context, chat_id, user, "dice", int(parts[3]), int(parts[4]), q.message.message_id, q=q)
+    elif act == "ph":
+        await q.answer()
+        await play_dice_hl(bot, context, chat_id, user, int(parts[3]), parts[4], q.message.message_id, q=q)
     elif act == "pm":
         await q.answer()
         await start_mines(bot, context, chat_id, user, int(parts[3]), q=q)
@@ -27988,7 +28069,7 @@ async def casino_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
                     await msg.reply_text("❌ حدست درست نبود؛ نوبت‌ها ادامه دارد.")
                 return True
     if not CASINO_OPEN:
-        if re.fullmatch(r"کازینو|casino|جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I):
+        if re.fullmatch(r"کازینو|casino|جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|جینگو\s*تاس\s+.+|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I):
             await send_html(
                 context.bot, msg.chat_id,
                 B(f'<tg-emoji emoji-id="{CASINO_CLOSED_EID}">🔒</tg-emoji> {CASINO_CLOSED_TEXT}'),
@@ -28031,7 +28112,7 @@ async def casino_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
                 await msg.reply_text(BP(str(e)), parse_mode="HTML")
         elif custom_game == "dice":
             context.user_data["casino_custom_dice"] = amt
-            await msg.reply_text(BP("حالا عدد حدسیت رو بفرست: ۱ تا ۶"), parse_mode="HTML")
+            await msg.reply_text(BP("حالا عدد حدسیت رو بفرست: ۱ تا ۶ (یا بنویس بالا / پایین)"), parse_mode="HTML")
         else:
             await send_slot_picker(bot, chat_id, user, amt, msg.message_id)
         return True
@@ -28052,9 +28133,21 @@ async def casino_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
             context.user_data.pop("crash_target_custom", None)
             await start_crash(bot, context, chat_id, user, int(ctb), reply_to=msg.message_id, target=val)
             return True
+    if context.user_data.get("casino_custom_dice") and t in ("بالا", "پایین"):
+        amt = context.user_data.pop("casino_custom_dice")
+        await play_dice_hl(bot, context, chat_id, user, amt, "h" if t == "بالا" else "l", msg.message_id)
+        return True
     if context.user_data.get("casino_custom_dice") and re.fullmatch(r"[1-6]", t):
         amt = context.user_data.pop("casino_custom_dice")
         await play_single(bot, context, chat_id, user, "dice", amt, int(t), msg.message_id)
+        return True
+    mh = DICE_HL_RE.fullmatch(t)
+    if mh:
+        amt = parse_amount(mh.group(2).strip())
+        if amt <= 0:
+            await msg.reply_text(BP("مبلغ رو نفهمیدم. مثال: جینگو تاس بالا 10m"), parse_mode="HTML")
+        else:
+            await play_dice_hl(bot, context, chat_id, user, amt, "h" if mh.group(1) == "بالا" else "l", msg.message_id)
         return True
     mj = JINGO_RE.fullmatch(t)
     if mj:
@@ -31563,7 +31656,7 @@ def _is_bot_text_command(text: str) -> bool:
     if _ex_parse_trade(raw) is not None or _ex_parse_other(raw) is not None:
         return True
     t = norm_word(raw).translate(_DIG)
-    return bool(re.fullmatch(r"جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I))
+    return bool(re.fullmatch(r"جینگو\s*(?:بت|قمار|شرط\s*بندی)(?:\s+.+)?|جینگو\s*تاس\s+.+|(?:میز\s*)?(?:تاس|اسلات|مین|موشک|کراش)(?:\s+.+)?|(?:تاس|اسلات)\s*میز\s+.+", t, re.I))
 
 
 _USERNAME_SEEN: dict = {}
