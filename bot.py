@@ -226,6 +226,8 @@ ADMIN_PERMS = {
     "giveaway": "🎁 قرعه‌کشی",
     "quiz_add": "❓ طرح سوال درسی",
     "bet_odds": "🎰 ضرایب برد و باخت بت",
+    "redeem": "🎟 ردیم کد",
+    "buy_prices": "💲 قیمت و بسته‌های پول بازی",
 }
 SUPPORT_PERMS.update(ADMIN_PERMS)
 # این دو تا رو فقط صاحب ربات می‌تونه بده؛ پشتیبانِ مدیر فقط می‌تونه ازشون بگیره
@@ -1143,6 +1145,14 @@ async def init_db(app: Application):
                     JINGO_WIN_CHANCE = max(JINGO_WIN_MIN, min(JINGO_WIN_MAX, float(r["value"])))
             except Exception:
                 log.exception("bad %s in db", r["key"])
+        try:   # بسته‌های خرید پول بازی که پشتیبانی تنظیم کرده
+            _bp = await c.fetchval("SELECT value FROM bot_settings WHERE key = 'buy_packages'")
+            if _bp:
+                _lst = [(int(a), int(pr), str(t)) for a, pr, t in json.loads(_bp) if int(a) > 0 and int(pr) > 0]
+                if _lst:
+                    BUY_PACKAGES[:] = _lst
+        except Exception:
+            log.exception("bad buy_packages in db")
         for r in await c.fetch("SELECT key, value FROM bot_settings WHERE key IN ('jobs_custom_m', 'jobs_custom_f')"):
             try:
                 CUSTOM_JOBS[r["key"][-1]] = json.loads(r["value"])
@@ -1155,6 +1165,8 @@ async def init_db(app: Application):
         await c.execute("CREATE TABLE IF NOT EXISTS special_chars (user_id BIGINT NOT NULL, key TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE, bought_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(user_id, key))")
         await c.execute("CREATE TABLE IF NOT EXISTS mini_crash_hist (id BIGSERIAL PRIMARY KEY, point DOUBLE PRECISION NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
         await c.execute("CREATE TABLE IF NOT EXISTS mini_crash_rounds (round_id BIGINT PRIMARY KEY, starts_at DOUBLE PRECISION NOT NULL, crash_point DOUBLE PRECISION NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
+        await c.execute("CREATE TABLE IF NOT EXISTS redeem_codes (code TEXT PRIMARY KEY, amount BIGINT NOT NULL, capacity INT NOT NULL, used INT NOT NULL DEFAULT 0, expires_at DOUBLE PRECISION NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT TRUE, created_by BIGINT, created_at DOUBLE PRECISION NOT NULL DEFAULT 0)")
+        await c.execute("CREATE TABLE IF NOT EXISTS redeem_uses (code TEXT NOT NULL, user_id BIGINT NOT NULL, used_at DOUBLE PRECISION NOT NULL DEFAULT 0, PRIMARY KEY(code, user_id))")
         await c.execute("CREATE TABLE IF NOT EXISTS transfer_daily (user_id BIGINT NOT NULL, day TEXT NOT NULL, total BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))")
         await c.execute("CREATE TABLE IF NOT EXISTS exchange_prices (asset TEXT PRIMARY KEY, price DOUBLE PRECISION NOT NULL, updated DOUBLE PRECISION NOT NULL DEFAULT 0)")
         await c.execute("CREATE TABLE IF NOT EXISTS exchange_hold (user_id BIGINT NOT NULL, asset TEXT NOT NULL, qty DOUBLE PRECISION NOT NULL DEFAULT 0, cost BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(user_id, asset))")
@@ -8165,6 +8177,7 @@ async def startup(app: Application):
             log.warning("reset commands menu failed", exc_info=True)
         app.bot_data["ref_task"] = asyncio.create_task(referral_check_loop(app))
         app.bot_data["gw_task"] = asyncio.create_task(giveaway_loop(app))
+        app.bot_data["faal_auto_task"] = asyncio.create_task(faal_auto_loop(app))
         app.bot_data["mini_crash_round_task"] = asyncio.create_task(mini_crash_round_loop())
         app.bot_data["jagsal_expiry_task"] = asyncio.create_task(jagsal_expiry_loop())
         await boss_init_db()
@@ -21721,7 +21734,7 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if await act_text(update, context, text):      # «جینگو خواب/مسافرت/بیدار»
         return
-    if await faal_text(update, context, text):     # «جینگو فال» (فال حافظ، روزی یه بار)
+    if await faal_text(update, context, text):     # «جینگو فال» (فال حافظ، هر ۶ ساعت یه بار)
         return
     if await exchange_text(update, context, text):   # بورس/صرافی: «جینگو بورس» | «جینگو خرید طلا 1 میلیون»
         return
@@ -21783,6 +21796,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if _word_key(text) in CAR_WORDS:
         await show_garage(update, context)
+        return
+    if await redeem_text(update, context, text):   # «ردیم کد XXXX»
         return
     if norm_word(text).startswith("انتقال"):
         await on_transfer_request(update, context, text)
@@ -28779,8 +28794,31 @@ async def gw_top_view(gid: int, staff: bool = False):
     head = "برترین‌های قرعه‌کشی (نمای پشتیبانی)" if staff else "برترین‌های قرعه‌کشی"
     text = f"{GW_WIN_CE} <b>{head}</b>\n\n" + "\n".join(lines)
     if staff:
+        total = await pool.fetchval("SELECT count(*) FROM giveaway_entries WHERE gid=$1 AND status='active'", gid) or 0
         text += "\n\n👇 روی هر نفر بزن تا یوزرنیم و آیدی عددی زیرمجموعه‌هاش رو ببینی."
+        kb_rows.append([btn(f"👥 همه‌ی شرکت‌کننده‌ها ({total:,} نفر)", "success", callback_data=f"gw:all:{gid}")])
     return text, (InlineKeyboardMarkup(kb_rows) if kb_rows else None)
+
+
+async def gw_all_chunks(gid: int) -> list[str]:
+    """همه‌ی شرکت‌کننده‌های فعال (نه فقط ۱۰ نفر اول)، مرتب بر اساس تیکت؛ تیکه‌تیکه برای محدودیت طول پیام."""
+    rows = await pool.fetch(
+        "SELECT e.user_id, u.name, u.username, 1 + coalesce(c.n, 0) AS tickets, coalesce(c.n, 0) AS invited "
+        "FROM giveaway_entries e LEFT JOIN users u ON u.user_id = e.user_id "
+        "LEFT JOIN (SELECT inviter_id, count(*) AS n FROM giveaway_entries WHERE gid=$1 AND status='active' AND inviter_id IS NOT NULL GROUP BY inviter_id) c "
+        "ON c.inviter_id = e.user_id WHERE e.gid=$1 AND e.status='active' ORDER BY tickets DESC, e.joined_at", gid)
+    head = f"👥 <b>همه‌ی شرکت‌کننده‌های قرعه‌کشی</b>\nتعداد: <b>{len(rows):,}</b> نفر\n"
+    if not rows:
+        return [head + "\nهنوز کسی ثبت‌نام نکرده."]
+    chunks, cur = [], head
+    for i, r in enumerate(rows, 1):
+        un = f"@{html.escape(r['username'])}" if r["username"] else "بدون یوزرنیم"
+        entry = f"\n{i}. {_ulink(r['user_id'], r['name'] or 'کاربر')} — {r['tickets']} {GW_TICKET_CE} ({r['invited']} دعوت)\n      {un} • <code>{r['user_id']}</code>"
+        if len(cur) + len(entry) > 3800:
+            chunks.append(cur); cur = ""
+        cur += entry
+    chunks.append(cur)
+    return chunks
 
 
 async def gw_top_text(gid: int, staff: bool = False) -> str:
@@ -28999,6 +29037,14 @@ async def gw_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.answer()
         _t, _k = await gw_top_view(gid, staff=has_perm(user.id, "giveaway"))
         await bot.send_message(q.message.chat_id, _t, parse_mode="HTML", reply_markup=_k)
+        return
+    if act == "all":
+        if not has_perm(user.id, "giveaway"):
+            await q.answer("دسترسی دیدن شرکت‌کننده‌ها رو نداری.", show_alert=True); return
+        await q.answer()
+        for _c in await gw_all_chunks(gid):
+            await bot.send_message(q.message.chat_id, _c, parse_mode="HTML", disable_web_page_preview=True)
+            await asyncio.sleep(0.4)
         return
     if act == "refs":
         if not has_perm(user.id, "giveaway"):
@@ -31945,8 +31991,10 @@ def admin_menu_kb(user_id: int | None = None) -> InlineKeyboardMarkup:
     add(("broadcast", btn("📢 پیام همگانی", "primary", callback_data="ad:bc")),
         ("stats", btn("📊 آمار", "primary", callback_data="ad:stats")))
     add(("group_msgs", btn("👁 پیام‌های گروه‌ها", "primary", callback_data="ad:gm")))
-    add(("giveaway", btn("🎁 قرعه‌کشی", "success", callback_data="ad:gw")))
+    add(("giveaway", btn("🎁 قرعه‌کشی", "success", callback_data="ad:gw")),
+        ("redeem", btn("🎟 ردیم کد", "success", callback_data="ad:rd")))
     add(("emoji", btn("📦 پک ایموجی پرمیوم بات", "success", callback_data="ad:emojipack")))
+    add(("buy_prices", btn("💲 قیمت پول بازی", "success", callback_data="ad:bk")))
     add(("quiz_add", btn("❓ طرح سوال درسی", "primary", callback_data="ad:qz")),
         ("bet_odds", btn("🎰 ضرایب برد و باخت بت", "primary", callback_data="ad:odds")))
     if not rows:
@@ -31960,7 +32008,7 @@ _ADMIN_ACT_PERM = {
     "gm": "group_msgs", "gl": "group_msgs", "gu0": "group_msgs", "gu": "group_msgs",
     "ban": "ban", "unban": "unban", "task_daily": "task_daily", "task_weekly": "task_weekly",
     "toggle": "bot_toggle", "stats": "stats", "bc": "broadcast", "bcgo": "broadcast", "slist": "staff_list", "gw": "giveaway", "qz": "quiz_add",
-    "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
+    "rd": "redeem", "bk": "buy_prices", "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
 }
 
 
@@ -31971,6 +32019,10 @@ def _adm_state_perm(st: dict):
         return "bet_odds"
     if act == "quiz_add":
         return "quiz_add"
+    if act == "redeem":
+        return "redeem"
+    if act == "buy_pk":
+        return "buy_prices"
     if act == "task_add":
         return "task_daily" if st.get("period") == "daily" else "task_weekly"
     return {"money": "money_sub", "money_add": "money_add", "jagh": "jagh_sub", "jagh_add": "jagh_add",
@@ -32287,6 +32339,10 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text("⏳ دارم همه‌ی ایموجی‌های پرمیوم ربات رو تو یه پک جمع می‌کنم؛ چند دقیقه طول می‌کشه و لینکش همین‌جا میاد.",
                                   reply_markup=admin_menu_kb(q.from_user.id))
         asyncio.create_task(_emoji_pack_job(context.bot, q.message.chat_id, q.from_user.id))
+    elif act == "rd":
+        await _redeem_admin_cb(q, context, parts)
+    elif act == "bk":
+        await _buypk_admin_cb(q, context, parts)
     elif act == "postgo":
         st = context.user_data.get("adm")
         if not st or st.get("act") != "channel_post" or st.get("step") != "confirm" or (not st.get("html") and not st.get("media_type")):
@@ -32593,6 +32649,168 @@ async def _quiz_admin_input(update, context, st) -> bool:
     return True
 
 
+# ───────────────────────── ردیم کد (کد پول بازی؛ ساخت از پنل پشتیبانی) ─────────────────────────
+# پشتیبان: مبلغ ← ظرفیت ← زمان ← فرمت کد. کاربر: «ردیم کد XXXX» (هر نفر هر کد رو فقط یه بار).
+REDEEM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+REDEEM_PRESETS = {"1": "JINGO-####-####", "2": "########", "3": "JG-######"}
+REDEEM_MAX_AMOUNT = 10_000_000_000
+REDEEM_MAX_CAP = 1_000_000
+REDEEM_RE = re.compile(r"(?:ردیم\s*کد|ردیم|redeem)\s+([A-Za-z0-9_\-]{3,32})", re.I)
+_REDEEM_LOCK = asyncio.Lock()
+
+
+def _redeem_gen(fmt: str) -> str:
+    """هر # یه حرف/عدد تصادفیه؛ بقیه‌ی نویسه‌ها عیناً می‌مونن."""
+    return "".join(random.choice(REDEEM_ALPHABET) if ch == "#" else ch for ch in fmt.upper())
+
+
+def _redeem_fmt_ok(fmt: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_\-#]{3,32}", fmt))
+
+
+def _redeem_exp_txt(exp: float) -> str:
+    return "بدون انقضا" if not exp else f"{_fmt_left(exp - time.time())} دیگه" if exp > time.time() else "منقضی شده"
+
+
+def _redeem_summary(st: dict) -> str:
+    dur = "دائمی (بدون انقضا)" if st.get("dur") == -1 else _fmt_left(st.get("dur") or 0)
+    return (f"🎟 <b>ردیم کد جدید</b>\n\n💰 مبلغ هر نفر: <b>{st.get('amount', 0):,}</b> تومن\n"
+            f"👥 ظرفیت: <b>{st.get('cap', 0):,}</b> نفر\n⏳ زمان اعتبار: <b>{dur}</b>\n"
+            f"🔤 فرمت کد: <code>{html.escape(st.get('fmt', ''))}</code>\n\n"
+            "هر <code>#</code> در فرمت یه حرف/عدد تصادفیه. اگه # نداشته باشه همون متن عیناً کد میشه.")
+
+
+def _redeem_menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [btn("➕ ساخت کد جدید", "success", callback_data="ad:rd:new")],
+        [btn("📋 کدهای فعال", "primary", callback_data="ad:rd:ls")],
+        [btn("🔙 برگشت", None, callback_data="ad:cancel")],
+    ])
+
+
+async def _redeem_admin_cb(q, context, parts):
+    uid = q.from_user.id
+    sub = parts[2] if len(parts) > 2 else "menu"
+    if sub == "menu":
+        context.user_data.pop("adm", None)
+        await q.edit_message_text("🎟 ردیم کد\n\nکد پول بازی بساز؛ کاربرها با «ردیم کد XXXX» پولش رو می‌گیرن.", reply_markup=_redeem_menu_kb())
+    elif sub == "new":
+        context.user_data["adm"] = {"act": "redeem", "step": "amount"}
+        await q.edit_message_text("🎟 مبلغ هر نفر چقدر باشه؟ (تومن؛ مثال: 500000 یا 2 میلیون)", reply_markup=CANCEL_KB)
+    elif sub == "ls":
+        rows_db = await pool.fetch("SELECT code, amount, capacity, used, expires_at FROM redeem_codes WHERE active ORDER BY created_at DESC LIMIT 15")
+        if not rows_db:
+            await q.edit_message_text("کد فعالی نداری.", reply_markup=_redeem_menu_kb()); return
+        lines, kb = ["📋 <b>کدهای فعال</b>\n"], []
+        for r in rows_db:
+            lines.append(f"<code>{html.escape(r['code'])}</code> — {int(r['amount']):,} تومن — {r['used']}/{r['capacity']} نفر — {_redeem_exp_txt(float(r['expires_at']))}")
+            kb.append([btn(f"🗑 غیرفعال: {r['code']}", "danger", callback_data=f"ad:rd:del:{r['code']}")])
+        kb.append([btn("🔙 برگشت", None, callback_data="ad:rd")])
+        await q.edit_message_text("\n".join(lines), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(kb))
+    elif sub == "del" and len(parts) > 3:
+        await pool.execute("UPDATE redeem_codes SET active=FALSE WHERE code=$1", parts[3].upper())
+        await q.edit_message_text(f"🗑 کد {parts[3]} غیرفعال شد.", reply_markup=_redeem_menu_kb())
+    else:
+        st = context.user_data.get("adm") or {}
+        if st.get("act") != "redeem":
+            await q.edit_message_text("این مرحله منقضی شده؛ دوباره از پنل شروع کن.", reply_markup=admin_menu_kb(uid)); return
+        if sub == "f" and st.get("step") == "fmt" and len(parts) > 3:
+            if parts[3] in REDEEM_PRESETS:
+                st.update(fmt=REDEEM_PRESETS[parts[3]], step="confirm")
+                kb = InlineKeyboardMarkup([[btn("✅ ساخت کد", "success", callback_data="ad:rd:ok"), btn("❌ لغو", "danger", callback_data="ad:cancel")]])
+                await q.edit_message_text(_redeem_summary(st), parse_mode="HTML", reply_markup=kb)
+            else:
+                await q.edit_message_text("فرمت دلخواه رو بفرست. مثال: <code>NEWYEAR</code> (کد ثابت) یا <code>JG-####</code> (# = تصادفی)\nفقط حروف انگلیسی، عدد، - و _", parse_mode="HTML", reply_markup=CANCEL_KB)
+        elif sub == "ok" and st.get("step") == "confirm":
+            code = None
+            async with _REDEEM_LOCK:
+                for _ in range(30):
+                    cand = _redeem_gen(st["fmt"])
+                    if await pool.fetchval("SELECT 1 FROM redeem_codes WHERE code=$1", cand) is None:
+                        code = cand; break
+                    if "#" not in st["fmt"]:
+                        break
+                if code is None:
+                    await q.edit_message_text("این کد قبلاً ساخته شده؛ فرمت دیگه‌ای انتخاب کن.", reply_markup=CANCEL_KB); return
+                exp = 0 if st["dur"] == -1 else time.time() + st["dur"]
+                await pool.execute("INSERT INTO redeem_codes(code, amount, capacity, expires_at, created_by, created_at) VALUES($1,$2,$3,$4,$5,$6)",
+                                   code, st["amount"], st["cap"], exp, uid, time.time())
+            context.user_data.pop("adm", None)
+            await q.edit_message_text(f"✅ کد ساخته شد:\n\n<code>{html.escape(code)}</code>\n\n💰 {st['amount']:,} تومن برای هر نفر • 👥 {st['cap']:,} نفر\n"
+                                      f"کاربرها بنویسن: <code>ردیم کد {html.escape(code)}</code>", parse_mode="HTML", reply_markup=admin_menu_kb(uid))
+
+
+async def _redeem_admin_input(update, context, st) -> bool:
+    msg = update.effective_message
+    raw = (msg.text or "").strip()
+    step = st.get("step")
+    if step == "amount":
+        val = parse_amount(raw)
+        if val <= 0 or val > REDEEM_MAX_AMOUNT:
+            await msg.reply_text("مبلغ معتبر نیست؛ دوباره بفرست (مثال: 500000 یا 2 میلیون).", reply_markup=CANCEL_KB); return True
+        st.update(amount=val, step="cap")
+        await msg.reply_text("👥 ظرفیت کد چنده؟ (چند نفر می‌تونن استفاده کنن؛ مثال: 50)", reply_markup=CANCEL_KB)
+    elif step == "cap":
+        t = raw.translate(_DIG)
+        if not t.isdigit() or not (1 <= int(t) <= REDEEM_MAX_CAP):
+            await msg.reply_text(f"ظرفیت باید عددی بین ۱ تا {REDEEM_MAX_CAP:,} باشه.", reply_markup=CANCEL_KB); return True
+        st.update(cap=int(t), step="dur")
+        await msg.reply_text("⏳ زمان اعتبار کد چقدر باشه؟\nمثال: 30 دقیقه، 2 ساعت، 3 روز، 1 هفته، دائمی", reply_markup=CANCEL_KB)
+    elif step == "dur":
+        dur = parse_duration(raw)
+        if dur is None:
+            await msg.reply_text("زمان رو نفهمیدم. مثلا: 30 دقیقه، 2 ساعت، 3 روز، دائمی", reply_markup=CANCEL_KB); return True
+        st.update(dur=dur, step="fmt")
+        kb = InlineKeyboardMarkup([
+            [btn("JINGO-####-####", "primary", callback_data="ad:rd:f:1")],
+            [btn("########", "primary", callback_data="ad:rd:f:2"), btn("JG-######", "primary", callback_data="ad:rd:f:3")],
+            [btn("✍️ فرمت/کد دلخواه", "success", callback_data="ad:rd:f:c")],
+            [btn("❌ لغو", "danger", callback_data="ad:cancel")]])
+        await msg.reply_text("🔤 فرمت کد رو انتخاب کن (هر # یه حرف/عدد تصادفیه) یا خودت بفرست:", reply_markup=kb)
+    elif step == "fmt":
+        if not _redeem_fmt_ok(raw):
+            await msg.reply_text("فرمت معتبر نیست؛ فقط حروف انگلیسی، عدد، - و _ و # (۳ تا ۳۲ نویسه).", reply_markup=CANCEL_KB); return True
+        st.update(fmt=raw.upper(), step="confirm")
+        kb = InlineKeyboardMarkup([[btn("✅ ساخت کد", "success", callback_data="ad:rd:ok"), btn("❌ لغو", "danger", callback_data="ad:cancel")]])
+        await msg.reply_text(_redeem_summary(st), parse_mode="HTML", reply_markup=kb)
+    return True
+
+
+async def redeem_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    """کاربر: «ردیم کد XXXX» ← پول کد رو می‌گیره (هر نفر هر کد یه بار)."""
+    msg, user = update.effective_message, update.effective_user
+    m = REDEEM_RE.fullmatch(text.strip().translate(_DIG))
+    if not m or not user:
+        return False
+    code = m.group(1).upper()
+    await upsert_user(user.id, user.full_name)
+    err = None
+    amount = 0
+    async with pool.acquire() as c:
+        async with c.transaction():
+            r = await c.fetchrow("SELECT * FROM redeem_codes WHERE code=$1 FOR UPDATE", code)
+            if r is None or not r["active"]:
+                err = "این کد وجود نداره یا غیرفعال شده."
+            elif r["expires_at"] and float(r["expires_at"]) < time.time():
+                err = "زمان این کد تموم شده."
+            elif r["used"] >= r["capacity"]:
+                err = "ظرفیت این کد پر شده."
+            else:
+                ins = await c.execute("INSERT INTO redeem_uses(code, user_id, used_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", code, user.id, time.time())
+                if not ins.endswith(" 1"):
+                    err = "قبلاً از این کد استفاده کردی."
+                else:
+                    amount = int(r["amount"])
+                    await c.execute("UPDATE redeem_codes SET used = used + 1 WHERE code=$1", code)
+                    await c.execute("UPDATE users SET balance = balance + $1::bigint WHERE user_id=$2::bigint", amount, user.id)
+    if err:
+        await msg.reply_text(BP(err), parse_mode="HTML")
+        return True
+    row = await get_user(user.id)
+    await msg.reply_text(B(f"{ce('wallet', 1, '💰')} کد فعال شد! +{amount:,} تومن\n{ce('wallet', 1, '💰')} دارایی: {row['balance']:,}"), parse_mode="HTML")
+    return True
+
+
 async def admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     """پیام‌های پشتیبان وقتی تو مرحله‌ی پنل هست. True یعنی مصرف شد."""
     msg, user = update.effective_message, update.effective_user
@@ -32686,6 +32904,10 @@ async def admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         text, kb = _odds_panel()
         await msg.reply_text("✅ ذخیره شد.\n\n" + text, parse_mode="HTML", reply_markup=kb)
         return True
+    if act == "redeem":
+        return await _redeem_admin_input(update, context, st)
+    if act == "buy_pk":
+        return await _buypk_admin_input(update, context, st)
     if act == "gw":
         return await gw_admin_input(update, context, st)
     if act == "quiz_add":
@@ -36198,6 +36420,151 @@ BUY_MAX_PENDING = 3
 PURCHASE_MSGS: dict[int, list[tuple[int, int]]] = {}   # order_id -> پیام‌هایی که برای پشتیبان‌ها رفته
 
 
+# ───── مدیریت بسته‌ها و قیمت‌های پول بازی از پنل پشتیبانی ─────
+BUY_PKG_MAX = 12
+BUY_PKG_DEFAULT = list(BUY_PACKAGES)
+BUY_PKG_MAX_PRICE = 10_000_000_000
+BUY_PKG_MAX_AMOUNT = 1_000_000_000_000
+
+
+def _fa_num(x) -> str:
+    return str(x).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+
+
+def _buy_auto_title(amount: int) -> str:
+    if amount >= 1_000_000_000 and amount % 1_000_000_000 == 0:
+        return f"{_fa_num(amount // 1_000_000_000)} میلیارد"
+    if amount >= 1_000_000:
+        return _fa_num(f"{amount / 1_000_000:g}") + "m"
+    return _fa_num(f"{amount:,}")
+
+
+async def buy_pkgs_save():
+    await pool.execute("INSERT INTO bot_settings (key, value) VALUES ('buy_packages', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                       json.dumps([list(x) for x in BUY_PACKAGES], ensure_ascii=False))
+
+
+def _buypk_menu_view():
+    lines = ["💲 <b>قیمت و بسته‌های پول بازی</b>\n"]
+    kb = []
+    for i, (a, pr, t) in enumerate(BUY_PACKAGES):
+        lines.append(f"{i + 1}. <b>{html.escape(t)}</b> — {a:,} پول بازی ← <b>{pr:,}</b> تومن")
+        kb.append([btn(f"✏️ {i + 1}. {t} • {pr:,}", "primary", callback_data=f"ad:bk:e:{i}")])
+    if len(BUY_PACKAGES) < BUY_PKG_MAX:
+        kb.append([btn("➕ بسته‌ی جدید", "success", callback_data="ad:bk:new")])
+    kb.append([btn("♻️ برگشت به بسته‌های پیش‌فرض", "danger", callback_data="ad:bk:reset")])
+    kb.append([btn("🔙 برگشت", None, callback_data="ad:cancel")])
+    return "\n".join(lines), InlineKeyboardMarkup(kb)
+
+
+def _buypk_edit_view(i: int):
+    a, pr, t = BUY_PACKAGES[i]
+    text = f"✏️ <b>بسته‌ی {i + 1}</b>\n\n🏷 عنوان: <b>{html.escape(t)}</b>\n💰 پول بازی: <b>{a:,}</b>\n💳 قیمت: <b>{pr:,}</b> تومن"
+    kb = [[btn("💳 تغییر قیمت", "success", callback_data=f"ad:bk:p:{i}"), btn("💰 تغییر مقدار پول", "primary", callback_data=f"ad:bk:a:{i}")],
+          [btn("🏷 تغییر عنوان", "primary", callback_data=f"ad:bk:t:{i}")]]
+    if len(BUY_PACKAGES) > 1:
+        kb.append([btn("🗑 حذف بسته", "danger", callback_data=f"ad:bk:d:{i}")])
+    kb.append([btn("🔙 برگشت", None, callback_data="ad:bk")])
+    return text, InlineKeyboardMarkup(kb)
+
+
+async def _buypk_admin_cb(q, context, parts):
+    uid = q.from_user.id
+    sub = parts[2] if len(parts) > 2 else "menu"
+    idx = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else None
+    if sub == "menu":
+        context.user_data.pop("adm", None)
+        text, kb = _buypk_menu_view()
+        await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
+    elif sub == "reset":
+        BUY_PACKAGES[:] = list(BUY_PKG_DEFAULT)
+        await buy_pkgs_save()
+        text, kb = _buypk_menu_view()
+        await q.edit_message_text("♻️ بسته‌ها به حالت پیش‌فرض برگشتن.\n\n" + text, parse_mode="HTML", reply_markup=kb)
+    elif sub == "new":
+        if len(BUY_PACKAGES) >= BUY_PKG_MAX:
+            await q.answer(f"حداکثر {BUY_PKG_MAX} بسته.", show_alert=True); return
+        context.user_data["adm"] = {"act": "buy_pk", "step": "n_amount"}
+        await q.edit_message_text("➕ بسته‌ی جدید\n\n💰 مقدار پول بازی چقدر باشه؟ (مثال: 200m یا 2 میلیارد یا 200000000)", reply_markup=CANCEL_KB)
+    elif idx is not None and idx < len(BUY_PACKAGES):
+        if sub == "e":
+            context.user_data.pop("adm", None)
+            text, kb = _buypk_edit_view(idx)
+            await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
+        elif sub in ("p", "a", "t"):
+            context.user_data["adm"] = {"act": "buy_pk", "step": {"p": "e_price", "a": "e_amount", "t": "e_title"}[sub], "idx": idx}
+            ask = {"p": "💳 قیمت جدید رو به تومن بفرست (مثال: 120000).", "a": "💰 مقدار جدید پول بازی رو بفرست (مثال: 200m یا 2 میلیارد).",
+                   "t": "🏷 عنوان جدید بسته رو بفرست (مثال: ۲۰۰m)."}[sub]
+            await q.edit_message_text(ask, reply_markup=CANCEL_KB)
+        elif sub == "d":
+            if len(BUY_PACKAGES) <= 1:
+                await q.answer("حداقل یه بسته باید بمونه.", show_alert=True); return
+            BUY_PACKAGES.pop(idx)
+            await buy_pkgs_save()
+            text, kb = _buypk_menu_view()
+            await q.edit_message_text("🗑 بسته حذف شد.\n\n" + text, parse_mode="HTML", reply_markup=kb)
+    else:
+        await q.edit_message_text("این بسته دیگه وجود نداره.", reply_markup=_buypk_menu_view()[1])
+
+
+def _parse_money_amt(raw: str) -> int:
+    """«200m»، «2 میلیارد»، «200000000» → عدد."""
+    t = raw.strip().translate(_DIG).lower().replace(" ", "")
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(m|b|k)", t)
+    if m:
+        return int(float(m.group(1)) * {"m": 1_000_000, "b": 1_000_000_000, "k": 1_000}[m.group(2)])
+    return parse_amount(raw)
+
+
+async def _buypk_admin_input(update, context, st) -> bool:
+    msg = update.effective_message
+    raw = (msg.text or "").strip()
+    step = st.get("step")
+
+    async def done(note: str, idx: int | None = None):
+        context.user_data.pop("adm", None)
+        await buy_pkgs_save()
+        text, kb = _buypk_menu_view() if idx is None else _buypk_edit_view(idx)
+        await msg.reply_text(f"✅ {note}\n\n" + text, parse_mode="HTML", reply_markup=kb)
+
+    if step in ("n_amount", "e_amount"):
+        v = _parse_money_amt(raw)
+        if v <= 0 or v > BUY_PKG_MAX_AMOUNT:
+            await msg.reply_text("مقدار معتبر نیست؛ دوباره بفرست (مثال: 200m یا 2 میلیارد).", reply_markup=CANCEL_KB); return True
+        if step == "n_amount":
+            st.update(amount=v, step="n_price")
+            await msg.reply_text(f"💳 قیمت این بسته ({v:,} پول بازی) چند تومن باشه؟", reply_markup=CANCEL_KB)
+        else:
+            i = st["idx"]; a, pr, t = BUY_PACKAGES[i]
+            BUY_PACKAGES[i] = (v, pr, t)
+            await done("مقدار پول بازی عوض شد.", i)
+    elif step in ("n_price", "e_price"):
+        v = parse_amount(raw)
+        if v <= 0 or v > BUY_PKG_MAX_PRICE:
+            await msg.reply_text("قیمت معتبر نیست؛ به تومن بفرست (مثال: 120000).", reply_markup=CANCEL_KB); return True
+        if step == "n_price":
+            st.update(price=v, step="n_title")
+            await msg.reply_text(f"🏷 عنوان بسته چی باشه؟ (برای عنوان خودکار «{_buy_auto_title(st['amount'])}» بنویس: -)", reply_markup=CANCEL_KB)
+        else:
+            i = st["idx"]; a, pr, t = BUY_PACKAGES[i]
+            BUY_PACKAGES[i] = (a, v, t)
+            await done("قیمت عوض شد.", i)
+    elif step in ("n_title", "e_title"):
+        title = re.sub(r"[<>&]", "", raw)[:30].strip()
+        if not title:
+            await msg.reply_text("عنوان خالیه؛ دوباره بفرست.", reply_markup=CANCEL_KB); return True
+        if step == "n_title":
+            if title == "-":
+                title = _buy_auto_title(st["amount"])
+            BUY_PACKAGES.append((st["amount"], st["price"], title))
+            await done("بسته‌ی جدید اضافه شد.")
+        else:
+            i = st["idx"]; a, pr, t = BUY_PACKAGES[i]
+            BUY_PACKAGES[i] = (a, pr, title)
+            await done("عنوان عوض شد.", i)
+    return True
+
+
 def buy_menu_view():
     lines = [f"{MONEY_CE} <b>خرید پول بازی</b>", "", "یکی از بسته‌ها رو انتخاب کن 👇", ""]
     rows = []
@@ -36236,6 +36603,7 @@ async def buy_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except (IndexError, ValueError):
             return
         context.user_data["buy_wait"] = i
+        context.user_data["buy_wait_pkg"] = (amount, price, title)
         text = (f"{MONEY_CE} <b>خرید {title} پول بازی</b>\n\n"
                 f"💳 مبلغ قابل پرداخت: <b>{price:,} تومن</b>\n\n"
                 f"لطفاً مبلغ رو به این شماره کارت واریز کن:\n<code>{BUY_CARD}</code>\n"
@@ -36258,7 +36626,7 @@ async def buy_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
     if not msg.photo:
         await msg.reply_text("📸 لطفاً رسید رو به‌صورت عکس بفرست (یا از دکمه‌ی انصراف استفاده کن).")
         return True
-    amount, price, title = BUY_PACKAGES[i]
+    amount, price, title = context.user_data.get("buy_wait_pkg") or BUY_PACKAGES[min(i, len(BUY_PACKAGES) - 1)]
     await upsert_user(user.id, user.full_name)
     pend = await pool.fetchval("SELECT count(*) FROM purchases WHERE user_id = $1 AND status = 'pending'", user.id)
     if pend >= BUY_MAX_PENDING:
@@ -39482,7 +39850,7 @@ async def _emoji_pack_job(bot, chat_id: int, uid: int):
         _EMOJI_PACK_BUSY = False
 
 
-# ───────── فال حافظ: «جینگو فال» روزی یه بار (بیت + تعبیر + جایزه‌ی رندوم) ─────────
+# ───────── فال حافظ: «جینگو فال» هر ۶ ساعت یه بار (بیت + تعبیر + جایزه‌ی رندوم) ─────────
 # هر ردیف: (مصرع اول، مصرع دوم، تعبیر). بیت‌های بیشتر رو همین‌جا اضافه کن.
 HAFEZ_FAAL = [
     ("اگر آن ترک شیرازی به دست آرد دل ما را", "به خال هندویش بخشم سمرقند و بخارا را", "عشقی تو راهه که ارزشش از هر ثروتی بیشتره؛ به دلت اعتماد کن."),
@@ -39511,11 +39879,52 @@ HAFEZ_FAAL = [
 FAAL_KEYS = {_word_key(x) for x in ("جینگو فال", "جینگو فال حافظ", "جینگو حافظ", "فال حافظ")}
 SK_CMD_KEYS |= FAAL_KEYS
 YALDA_DAY = "2026-12-21"   # ۳۰ آذر؛ همون روز جایزه‌ی فال دو برابره
+FAAL_COOLDOWN = 6 * 3600   # هر ۶ ساعت یه بار
+FAAL_MONEY = 100_000       # جایزه‌ی ثابت هر فال (تومن)
+FAAL_ENERGY = 10           # جایزه‌ی ثابت هر فال (انرژی)
+FAAL_EIDS = ("5384176624377809315", "5949360570678384181", "5951997809447146841")   # ایموجی‌های فال
+FAAL_YALDA_EID = "5388763889968106347"   # ایموجی «یلدا مبارک»
+_FE = lambda eid, fb: f'<tg-emoji emoji-id="{eid}">{fb}</tg-emoji>'
 
 
 def _tehran_now():
     import datetime as _dt
     return _dt.datetime.utcnow() + _dt.timedelta(hours=3, minutes=30)
+
+
+async def faal_take(uid: int) -> dict:
+    """فال گرفتن برای یه نفر: کولداون ۶ ساعته رو چک می‌کنه، جایزه‌ی ثابت رو میده و کولداون رو ثبت می‌کنه."""
+    now_t = _tehran_now()
+    today = now_t.strftime("%Y-%m-%d")
+    async with pool.acquire() as c:
+        async with c.transaction():
+            row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", uid)
+            cds = _sk_cds_load(row)
+            _ts = float(cds.get("faal_ts") or 0)
+            if time.time() - _ts < FAAL_COOLDOWN:
+                return {"o": "done", "left": FAAL_COOLDOWN - (time.time() - _ts)}
+            beyt = random.choice(HAFEZ_FAAL)
+            money, energy = FAAL_MONEY, float(FAAL_ENERGY)   # جایزه‌ی ثابت: هر فال هم پول هم انرژی
+            mult = 2 if today == YALDA_DAY else 1
+            money, energy = money * mult, energy * mult
+            await c.execute(
+                "UPDATE users SET balance=balance+$1, energy=LEAST($2::double precision, COALESCE(energy,0)+$3::double precision) WHERE user_id=$4",
+                money, ENERGY_MAX, energy, uid)
+            cds["faal_day"] = today
+            cds["faal_ts"] = time.time()
+            await c.execute("UPDATE users SET sk_cds=$1 WHERE user_id=$2", json.dumps(cds), uid)
+            return {"o": "ok", "beyt": beyt, "money": money, "energy": energy, "mult": mult}
+
+
+def faal_render(res: dict, title_name: str | None = None) -> str:
+    m1, m2, tabir = res["beyt"]
+    reward = f"{MONEY_CE} {res['money']:,} تومن + {ce('energy', 1, '⚡')} {res['energy']:g} انرژی"
+    extra = "\nشب یلدا جایزه دوبرابره!" if res["mult"] == 2 else ""
+    e1, e2, e3 = (_FE(FAAL_EIDS[0], "📜"), _FE(FAAL_EIDS[1], "✨"), _FE(FAAL_EIDS[2], "🌙"))
+    pre = f"{title_name}\n\n" if title_name else ""   # اول تگ اسمِ کاربر (لینک آبی)، بعد متن
+    return (f"{pre}{e1} <b>فال حافظ</b> {e2}\n<blockquote>{html.escape(m1)}\n{html.escape(m2)}</blockquote>"
+            f"— حافظ شیرازی\n\n{e3} <b>تعبیر:</b> {html.escape(tabir)}\n\n<b>جایزه:</b> {reward}{extra}\n\n"
+            f"<b>یلدا مبارک</b> {_FE(FAAL_YALDA_EID, '🍉')}")
 
 
 async def faal_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
@@ -39525,43 +39934,62 @@ async def faal_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: st
     if not msg or not user:
         return False
     await upsert_user(user.id, user.full_name)
-    now_t = _tehran_now()
-    today = now_t.strftime("%Y-%m-%d")
-    res = {}
-    async with pool.acquire() as c:
-        async with c.transaction():
-            row = await c.fetchrow("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", user.id)
-            cds = _sk_cds_load(row)
-            if cds.get("faal_day") == today:
-                left = (now_t.replace(hour=0, minute=0, second=0, microsecond=0) + __import__("datetime").timedelta(days=1) - now_t).total_seconds()
-                res = {"o": "done", "left": left}
-            else:
-                beyt = random.choice(HAFEZ_FAAL)
-                roll = random.random()
-                money, energy = 0, 0.0
-                if roll < 0.15:
-                    money = random.randint(500_000, 1_000_000)
-                elif roll < 0.70:
-                    money = random.randint(100_000, 400_000)
-                else:
-                    energy = float(random.randint(6, 12))
-                mult = 2 if today == YALDA_DAY else 1
-                money, energy = money * mult, energy * mult
-                await c.execute(
-                    "UPDATE users SET balance=balance+$1, energy=LEAST($2::double precision, COALESCE(energy,0)+$3::double precision) WHERE user_id=$4",
-                    money, ENERGY_MAX, energy, user.id)
-                cds["faal_day"] = today
-                await c.execute("UPDATE users SET sk_cds=$1 WHERE user_id=$2", json.dumps(cds), user.id)
-                res = {"o": "ok", "beyt": beyt, "money": money, "energy": energy, "mult": mult}
+    res = await faal_take(user.id)
     if res["o"] == "done":
-        await _sk_reply(msg, B(f"{HG_CE} فالت رو امروز گرفتی؛ {_duration_fa(int(res['left']) + 1)} دیگه فال تازه می‌تونی بگیری."))
+        await _sk_reply(msg, B(f"{HG_CE} فالت رو گرفتی؛ {_duration_fa(int(res['left']) + 1)} دیگه فال تازه می‌تونی بگیری."))
         return True
-    m1, m2, tabir = res["beyt"]
-    reward = f"{MONEY_CE} {res['money']:,} تومن" if res["money"] else f"{ce('energy', 1, '⚡')} +{res['energy']:g} انرژی"
-    extra = "\nشب یلدا جایزه دوبرابره!" if res["mult"] == 2 else ""
-    await _sk_reply(msg, f"<b>فال حافظ {_ulink(user.id, user.full_name)}</b>\n<blockquote>{html.escape(m1)}\n{html.escape(m2)}</blockquote>"
-                         f"— حافظ شیرازی\n\n<b>تعبیر:</b> {html.escape(tabir)}\n\n<b>جایزه:</b> {reward}{extra}")
+    await _sk_reply(msg, faal_render(res, _ulink(user.id, user.full_name)))
     return True
+
+
+# ───── فال خودکار: هر ۶ ساعت ربات تو هر گروه یه نفر از فعال‌های اخیر رو تگ می‌کنه و فالش رو خودش می‌گیره ─────
+FAAL_AUTO_EVERY = 6 * 3600
+FAAL_AUTO_ACTIVE_WINDOW = 24 * 3600     # فقط کسایی که تو این مدت تو همون گروه پیام داده‌ن
+FAAL_AUTO_LINES = ("امروزت پیدات نشده جینگولی", "خودم فالت رو میگیرم")
+
+
+async def faal_auto_round(bot):
+    since = time.time() - FAAL_AUTO_ACTIVE_WINDOW
+    for chat_id in list(KNOWN_CHATS):
+        try:
+            cands = await pool.fetch(
+                "SELECT DISTINCT ON (g.user_id) g.user_id, g.name FROM group_msgs g JOIN users u ON u.user_id = g.user_id "
+                "WHERE g.chat_id=$1 AND g.ts >= $2 AND COALESCE(u.banned_until,0) < $3", chat_id, since, time.time())
+            cands = [r for r in cands if r["user_id"] not in BANNED]
+            random.shuffle(cands)
+            for r in cands[:8]:      # اولین کسی که کولداون فالش تموم شده
+                res = await faal_take(r["user_id"])
+                if res["o"] != "ok":
+                    continue
+                name = r["name"] or "کاربر"
+                body = faal_render(res)
+                text = f"{_ulink(r['user_id'], name)} {FAAL_AUTO_LINES[0]}\n{FAAL_AUTO_LINES[1]}\n\n{body}"
+                try:
+                    await send_html(bot, chat_id, text)
+                except Exception:
+                    log.warning("auto faal send failed in %s", chat_id, exc_info=True)
+                break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("auto faal round failed for chat %s", chat_id)
+        await asyncio.sleep(1.0)
+
+
+async def faal_auto_loop(app):
+    """هر ۶ ساعت یه دور؛ زمان آخرین دور تو bot_settings می‌مونه تا با ریستارت دوباره‌کاری نشه."""
+    await asyncio.sleep(30)
+    while True:
+        try:
+            last = float(await pool.fetchval("SELECT value FROM bot_settings WHERE key='faal_auto_last'") or 0)
+            if BOT_ENABLED and time.time() - last >= FAAL_AUTO_EVERY:
+                await pool.execute("INSERT INTO bot_settings (key, value) VALUES ('faal_auto_last', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", str(time.time()))
+                await faal_auto_round(app.bot)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("auto faal loop failed")
+        await asyncio.sleep(120)
 
 
 def main():
