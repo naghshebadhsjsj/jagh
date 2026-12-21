@@ -8397,6 +8397,27 @@ def hug_event_mult() -> float:
     return float(HUG_EVENT["mult"]) if HUG_EVENT["end"] > time.time() else 0.0   # ۰ = ایونت فعال نیست
 
 
+# ───── ایونت شب چله: از الان تا ۶ صبح ۱ دی (به وقت تهران) حقوق هر شیفت ۳۰٪ بیشتر؛ آخر شیفت/درس/جینگو بت ایموجی‌های شب چله ─────
+YALDA_EVENT_END = 1797906600.0     # ۲۲ دسامبر ۲۰۲۶، ساعت ۰۶:۰۰ تهران (۰۲:۳۰ UTC)
+YALDA_EVENT_MULT = 1.3
+YALDA_TAG_EID = "5843653892151189211"
+YALDA_ROW_EIDS = ("5980964125453326889", "5843654476266743594", "5841574805857377861", "5980964125453326889")
+YALDA_ROW = "".join(f'<tg-emoji emoji-id="{e}">🍉</tg-emoji>' for e in YALDA_ROW_EIDS)
+
+
+def yalda_event_on() -> bool:
+    return time.time() < YALDA_EVENT_END
+
+
+def yalda_event_mult() -> float:
+    return YALDA_EVENT_MULT if yalda_event_on() else 1.0
+
+
+def yalda_tail() -> str:
+    """ردیف ایموجی‌های شب چله؛ فقط تا پایان ایونت."""
+    return f"\n\n{YALDA_ROW}" if yalda_event_on() else ""
+
+
 def income_mult() -> float:
     return float(INCOME_EVENT["mult"]) if INCOME_EVENT["end"] > time.time() else 1.0
 
@@ -23244,6 +23265,7 @@ async def edu_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if _l1 > _l0:
             await _give(uid, LEVEL_UP_PRIZE)
             result += f"\n\n🎉 <b>سطحت شد {_l1}!</b> {MONEY_CE} جایزه: {LEVEL_UP_PRIZE:,} تومن"
+        result += yalda_tail()
         await _edu_edit(q, result, bold=False)
     elif act == "deg":
         msg_alert = None
@@ -24092,7 +24114,7 @@ async def shift_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     lo, hi = (parse_pay(x) for x in JOB_PAY[idx])
     pay = random.randint(lo // 1000, hi // 1000) * 1000
-    pay = int(pay * income_mult())   # ایونت درآمد
+    pay = int(pay * income_mult() * yalda_event_mult())   # ایونت درآمد + ایونت شب چله (+۳۰٪)
     try:
         if float(row["energy"]) < ENERGY_LOW:   # انرژی کم = درآمد کار کمتر (بدون هیچ پیامی)
             pay = int(pay * WORK_LOW_MULT)
@@ -24132,6 +24154,8 @@ async def shift_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
     if (_eb := event_banner()):
         text += f"<b>{_eb}</b>"
+    if yalda_event_on():
+        text += f'\n\n<b>+30٪ شب چله <tg-emoji emoji-id="{YALDA_TAG_EID}">🍉</tg-emoji></b>{yalda_tail()}'
     await q.answer()
     try:
         await q.edit_message_text(text, parse_mode="HTML")
@@ -26505,7 +26529,7 @@ async def play_jingo(bot, context, chat_id: int, user, bet: int, reply_to: int |
         line, eid = random.choice(JINGO_LOSE_LINES)
         tail = f'{line} <tg-emoji emoji-id="{eid}">😅</tg-emoji>'
         amount = f"\u200e-{bet:,}"
-    await say(B(f"{link}\n\n<b>{amount}</b> تومن\n\n{tail}"))
+    await say(B(f"{link}\n\n<b>{amount}</b> تومن\n\n{tail}{yalda_tail()}"))
     try:
         await task_event(bot, chat_id, user.id, "casino", name=user.full_name)
     except Exception:
