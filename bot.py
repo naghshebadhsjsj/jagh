@@ -2248,8 +2248,9 @@ function BroadcastScreen(){
   async function send(){
     const text=txt.value.trim();if(!text)return toast('متن پیام خالیه',1);
     if(target!=='me'&&!await ask('این پیام برای '+T.find(t=>t[0]===target)[1]+' فرستاده بشه؟ ('+info.textContent+')'))return;
+    const pin=(target==='g'||target==='a')&&await ask('📌 این پیام تو گروه‌ها پین بشه؟ (تایید = پین بشه، لغو = همینجوری بره)');
     go.disabled=true;
-    try{const r=await api('/api/bc/start',{target,text,html});
+    try{const r=await api('/api/bc/start',{target,text,html,pin});
       if(r.done){toast('✅ برای خودت فرستاده شد')}else{job=r.id;prog.classList.remove('hid');poll();timer=setInterval(poll,1500);toast('ارسال شروع شد')}}
     catch(e){toast(e.message,1)}
     go.disabled=false;
@@ -5045,7 +5046,7 @@ async def _p_bc_start(b, user):
     BC_JOBS[job["id"]] = job
     for k in list(BC_JOBS)[:-8]:
         BC_JOBS.pop(k, None)
-    task = asyncio.create_task(do_broadcast(BOT_REF, admin_id, {"target": target, "text": text, "parse": parse}, job))
+    task = asyncio.create_task(do_broadcast(BOT_REF, admin_id, {"target": target, "text": text, "parse": parse, "pin": bool(b.get("pin")) and target in ("g", "a")}, job))
     _BG_TASKS.add(task)
     task.add_done_callback(_BG_TASKS.discard)
     await _audit(user, "broadcast", None, f"{ {'u': 'کاربرها', 'g': 'گروه‌ها', 'a': 'هر دو'}[target] }: {text[:120]}")
@@ -32539,7 +32540,8 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.edit_message_text("چیزی برای ارسال نیست.", reply_markup=admin_menu_kb(q.from_user.id))
             return
         context.user_data.pop("adm", None)
-        await q.edit_message_text(f"{HG_CE} ارسال شروع شد؛ وقتی تموم شد خبرت می‌کنم.", parse_mode="HTML")
+        st["pin"] = len(parts) > 2 and parts[2] == "1"
+        await q.edit_message_text(f"{HG_CE} ارسال شروع شد{' (با پین تو گروه‌ها)' if st['pin'] else ''}؛ وقتی تموم شد خبرت می‌کنم.", parse_mode="HTML")
         task = asyncio.create_task(do_broadcast(context.bot, q.message.chat_id, st))
         context.application.bot_data.setdefault("tasks", set()).add(task)
         task.add_done_callback(lambda t: context.application.bot_data["tasks"].discard(t))
@@ -32555,15 +32557,29 @@ async def do_broadcast(bot, admin_chat: int, st: dict, job: dict | None = None):
     if job is not None:
         job["total"] = len(uniq)
     ok = fail = 0
+    pinned = pin_fail = 0
     try:
         for cid in uniq:
             for attempt in range(2):
                 try:
                     if st.get("text") is not None:
-                        await bot.send_message(chat_id=cid, text=st["text"], parse_mode=st.get("parse"))
+                        _sent = await bot.send_message(chat_id=cid, text=st["text"], parse_mode=st.get("parse"))
                     else:
-                        await bot.copy_message(chat_id=cid, from_chat_id=st["src_chat"], message_id=st["src_msg"])
+                        _sent = await bot.copy_message(chat_id=cid, from_chat_id=st["src_chat"], message_id=st["src_msg"])
                     ok += 1
+                    if st.get("pin") and cid < 0:   # فقط تو گروه‌ها پین می‌شه
+                        try:
+                            await bot.pin_chat_message(chat_id=cid, message_id=_sent.message_id, disable_notification=True)
+                            pinned += 1
+                        except RetryAfter as e:
+                            await asyncio.sleep(e.retry_after + 1)
+                            try:
+                                await bot.pin_chat_message(chat_id=cid, message_id=_sent.message_id, disable_notification=True)
+                                pinned += 1
+                            except Exception:
+                                pin_fail += 1
+                        except Exception:
+                            pin_fail += 1   # ربات اجازه‌ی پین نداره یا گروه کانال/تاپیک خاصه
                     break
                 except RetryAfter as e:
                     await asyncio.sleep(e.retry_after + 1)
@@ -32585,7 +32601,8 @@ async def do_broadcast(bot, admin_chat: int, st: dict, job: dict | None = None):
         if job is not None:
             job["running"] = False
     try:
-        await bot.send_message(admin_chat, f"✅ پیام همگانی تموم شد.\nموفق: {ok:,}\nناموفق: {fail:,}")
+        _pin_txt = f"\n📌 پین‌شده: {pinned:,} گروه • پین‌نشده (بدون دسترسی): {pin_fail:,}" if st.get("pin") else ""
+        await bot.send_message(admin_chat, f"✅ پیام همگانی تموم شد.\nموفق: {ok:,}\nناموفق: {fail:,}{_pin_txt}")
     except Exception:
         log.exception("broadcast report failed")
 
@@ -33079,11 +33096,19 @@ async def admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         st.update(step="confirm", src_chat=msg.chat_id, src_msg=msg.message_id)
         n_u = await pool.fetchval("SELECT count(*) FROM users WHERE started") if st["target"] in ("u", "a") else 0
         n_g = await pool.fetchval("SELECT count(*) FROM chats") if st["target"] in ("g", "a") else 0
-        kb = InlineKeyboardMarkup([[
-            btn("✅ ارسال", "success", callback_data="ad:bcgo"),
-            btn("❌ لغو", "danger", callback_data="ad:cancel"),
-        ]])
-        await msg.reply_text(f"این پیام برای {n_u:,} کاربر و {n_g:,} گروه فرستاده می‌شه. مطمئنی؟", reply_markup=kb)
+        if st["target"] in ("g", "a"):   # گروه‌ها هم تو مخاطب‌ان ← بپرس پین بشه یا نه
+            kb = InlineKeyboardMarkup([
+                [btn("📌 بله، تو گروه‌ها پین بشه", "success", callback_data="ad:bcgo:1")],
+                [btn("📨 نه، همینجوری بره", "primary", callback_data="ad:bcgo:0")],
+                [btn("❌ لغو", "danger", callback_data="ad:cancel")],
+            ])
+            await msg.reply_text(f"این پیام برای {n_u:,} کاربر و {n_g:,} گروه فرستاده می‌شه.\n\n📌 این پیام تو گروه‌ها پین بشه؟", reply_markup=kb)
+        else:
+            kb = InlineKeyboardMarkup([[
+                btn("✅ ارسال", "success", callback_data="ad:bcgo:0"),
+                btn("❌ لغو", "danger", callback_data="ad:cancel"),
+            ]])
+            await msg.reply_text(f"این پیام برای {n_u:,} کاربر فرستاده می‌شه. مطمئنی؟", reply_markup=kb)
         return True
     return False
 
