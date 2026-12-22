@@ -8300,10 +8300,11 @@ def _guide_sections() -> list:
         _gq("🎖 کاراکتر", "<code>کاراکتر</code>\nکاراکتر و سطحت رو می‌بینی؛ سطح (۱ تا ۱۰) از واحد درسی و مدرکت میاد: با «تحصیل» واحد جمع کن و مدرک بگیر تا سطحت بالا بره."),
         _gq("🚗 ماشین و گاراژ", f"<code>ماشینم</code> پنل ماشین\n<code>گاراژ</code> جدول ماشین‌ها\nماشین‌ها به ترتیب خریده میشن. هر ۴ قطعه (موتور، بدنه، لاستیک، شیشه و رینگ) تا سطح {CAR_MAX_LEVEL} ارتقا می‌خوره و رنگ ماشین {CAR_COLOR_PRICE:,} تومنه. درآمد ساعتی میره تو صندوق (سقف {CAR_VAULT_CAP:,} تومن برای هر ماشین) و با دکمه «جمع کن» برداشت میشه."),
         _gq("🏠 خونه", "<code>خونه</code>\nخرید و تعمیر خونه و وسایلش و جمع کردن درآمدش."),
+        _gq("👋 سلام", f"روی پیام کاربر ریپلای کن و بنویس <code>سلام</code>، <code>درود</code>، <code>های</code>، <code>hi</code> یا <code>hello</code>\nهر دو نفر {_fmt_en(GREET_ENERGY)} انرژی و {GREET_MONEY:,} تومن (تو پروفیت) می‌گیرن (هر کاربر هر ۵ دقیقه؛ کولداونش با بوس و بغل مشترکه). سلام خیانت حساب نمیشه."),
         _gq("🤗 بوس و بغل", f"روی پیام کاربر ریپلای کن و بنویس <code>بوس</code> یا <code>بغل</code>\nهر کاربر رو هر ۵ دقیقه یه بار می‌شه بغل/بوس کرد. به هر دو نفر انرژی و {HUG_MONEY[0]} تا {HUG_MONEY[1]} تومن (تو پروفیت) می‌رسه. بوس و بغل روی همسر بقیه ۳ انرژی منفی داره."),
         _gq("🎁 هدیه", "<code>هدیه</code> لیست هدیه‌ها و قیمتشون\nریپلای + <code>هدیه گل</code>\nهدیه به طرف مقابل انرژی میده."),
         _gq("⚡ انرژی", "انرژی زیر ۳۰٪ یعنی پول امتیاز نصف، درآمد ماشین ۲۵٪ کمتر و شانس گیر افتادن تو خلاف بیشتر. با بغل، بوس و هدیه بالا میره."),
-        _gq("💍 ازدواج", "ریپلای مرد روی پیام زن + <code>ازدواج</code> (پشتیبان‌ها هم می‌تونن؛ طلاق با پشتیبان پولی جابه‌جا نمی‌کنه)\n<code>همسرم</code> اطلاعات همسر، میزان رابطه و دکمه‌ی طلاق\n<code>سکس</code> بین زوج‌ها (هر ۱۲۰ دقیقه)\n<code>فروشگاه</code> خرید کاندوم و قرص."),
+        _gq("💍 ازدواج", f"ریپلای مرد روی پیام زن + <code>ازدواج</code>، وقتی رابطه‌تون به {MARRY_RELATION} رسیده باشه (بوس و بغل +{HUG_RELATION}، هدیه تا +10) (پشتیبان‌ها هم می‌تونن؛ طلاق با پشتیبان پولی جابه‌جا نمی‌کنه)\n<code>همسرم</code> اطلاعات همسر، میزان رابطه و دکمه‌ی طلاق\n<code>سکس</code> بین زوج‌ها (هر ۱۲۰ دقیقه)\n<code>فروشگاه</code> خرید کاندوم و قرص."),
         _gq("👶 فرزندخواندگی", "زوج‌های متأهل: ریپلای روی کاربر + <code>جینگو فرزندخواندگی</code> (یا <code>فرزندخواندگی</code>)؛ اگه قبول کنه فرزندخونده‌تون میشه.\n<code>خانواده</code> والدین، فرزندها و دکمه‌ی شجره‌نامه (لیدربرد ← فامیل‌سالارها). بوس و بغل بین فامیل‌ها خیانت حساب نمیشه | <code>شجره نامه</code> عکس شجره‌نامه.\nوالد: ریپلای + <code>عیدی ۱۰۰۰۰۰</code> | ریپلای + <code>عاق</code>\nفرزندخونده: <code>پول توجیبی</code> (روزی ۵۰ هزار از والدین) | <code>ترک خانواده</code>"),
         _gq("💔 قهر و آشتی", "ریپلای + <code>قهر</code>\nتا ۳ ساعت بغل، بوس، هدیه، دوئل و کازینو با هم ندارن.\nریپلای + <code>آشتی</code> قهر رو تموم می‌کنه."),
         _gq("🎭 گی و لز", "ریپلای + <code>گی</code> یا <code>لز</code>\nهر کاربر هر ۳۰ دقیقه یه بار."),
@@ -31920,6 +31921,10 @@ async def gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await upsert_user(user.id, user.full_name)
         await register_referral(user, _msg_for_join.text.split(" ", 1)[1].strip())
     _is_bot_command = bool(_msg_for_join and _msg_for_join.text and _is_bot_text_command(_msg_for_join.text))
+    _rt = _msg_for_join.reply_to_message if _msg_for_join else None
+    if (_rt and _rt.from_user and user and not _rt.from_user.is_bot and _rt.from_user.id != user.id
+            and _msg_for_join.text and _word_key(_msg_for_join.text) in GREET_WORDS):
+        _is_bot_command = True
     # قرعه‌کشی عضویتِ کانال‌های خودش رو چک می‌کنه؛ عضویت اجباری ربات جلوش رو نمی‌گیره
     _gw_exempt = bool((update.callback_query and (update.callback_query.data or "").startswith("gw:")) or (
         _msg_for_join and _msg_for_join.text and re.match(r"/start(?:@\w+)? gw(?:top)?_\d+", _msg_for_join.text)))
@@ -33261,6 +33266,88 @@ GIFT_FOOTER = (
     "💔 قهر و آشتی (ریپلای کن و بنویس): <code>قهر</code> یا <code>آشتی</code>"
 )
 HUG_WORDS = {"بغل": "hug", "بقل": "hug", "بوس": "kiss", "بوش": "kiss"}
+
+# ───── سلام کردن: ریپلای + سلام / درود / های / hi / hello (هیچ‌وقت خیانت حساب نمیشه) ─────
+GREET_EID = "5258252345082398169"
+GREET_MONEY = 3_500          # تومن ثابت؛ به هر دو نفر (تو پروفیت)
+GREET_ENERGY = 2.0           # انرژی برای هر دو نفر
+# کولداون سلام با بوس و بغل مشترکه (HUG_COOLDOWN و جدول affection_cooldowns)
+GREET_WORDS = {"سلام": "salam", "درود": "dorud", "های": "haay", "hi": "hi", "hello": "hello"}
+# {a} = سلام‌کننده، {b} = طرف مقابل
+GREET_LINES = {
+    "salam": [
+        "{a} با یه لبخند گرم به {b} سلام کرد و حال گپ خوب شد",
+        "{a} دست تکون داد و گفت: سلام {b}! دلمون برات تنگ شده بود",
+        "{a} یه سلام صمیمی تقدیم {b} کرد؛ سلام سلامتی میاره",
+    ],
+    "dorud": [
+        "{a} با احترام کلاهش رو برداشت و به {b} درود فرستاد",
+        "{a} گفت: درود بر تو {b}! گپ یهو حال‌وهوای شاهنامه گرفت",
+        "{a} درودی شاهانه نثار {b} کرد و همه از این ادب کیف کردن",
+    ],
+    "haay": [
+        "{a} پرانرژی پرید وسط گپ و گفت: های {b}!",
+        "{a} با یه های باحال توجه {b} رو گرفت",
+        "{a} دستش رو برد بالا: های {b}، بزن قدش!",
+    ],
+    "hi": [
+        "{a} خیلی خودمونی یه Hi فرستاد برای {b}",
+        "{a} چشمک زد و گفت: Hi {b}! چه خبرا؟",
+        "{a} کوتاه و شیرین به {b} گفت Hi و رد شد",
+    ],
+    "hello": [
+        "{a} خیلی باکلاس به {b} گفت: Hello!",
+        "{a} با لهجه‌ی لندنی یه Hello تقدیم {b} کرد",
+        "{a} گفت: Hello {b}! امیدوارم روزت عالی باشه",
+    ],
+}
+
+
+async def greet(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str) -> bool:
+    """سلام با ریپلای؛ عمداً هیچ بررسی خیانت/همسر نداره، پس زوج‌ها هم آزادن."""
+    msg, user = update.effective_message, update.effective_user
+    target = msg.reply_to_message.from_user if msg.reply_to_message else None
+    if target is None or target.is_bot or target.id == user.id:
+        return False
+    if await rift_left(user.id, target.id) > 0:   # قهرن: بی‌صدا رد شو
+        return False
+    await upsert_user(user.id, user.full_name)
+    await pool.execute("INSERT INTO users(user_id,name) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING", target.id, target.full_name)
+    now = time.time()
+    async with pool.acquire() as c:
+        async with c.transaction():
+            # ثبت اتمی کولداون تا دو پیام هم‌زمان دوبار پول ندن
+            ok = await c.fetchval(
+                "INSERT INTO affection_cooldowns(actor_id,target_id,last_ts) VALUES($1,$2,$3) "
+                "ON CONFLICT(actor_id,target_id) DO UPDATE SET last_ts=EXCLUDED.last_ts "
+                "WHERE affection_cooldowns.last_ts <= $4 RETURNING 1",
+                user.id, target.id, now, now - HUG_COOLDOWN)
+            if not ok:
+                last = await c.fetchval("SELECT last_ts FROM affection_cooldowns WHERE actor_id=$1 AND target_id=$2", user.id, target.id)
+                left = HUG_COOLDOWN - (now - float(last or now))
+                await msg.reply_text(B(f"{HG_CE} باید {_duration_fa(int(left)+1)} صبر کنی تا دوباره سلام، بوس یا بغل کنی."), parse_mode="HTML")
+                return True
+            # قفل ردیف‌ها به ترتیب آیدی تا سلام هم‌زمانِ دو طرف بن‌بست نشه
+            money = GREET_MONEY
+            added, energy = {}, {}
+            for uid in sorted((user.id, target.id)):
+                energy[uid] = await c.fetchval(
+                    "UPDATE users SET energy=LEAST(COALESCE(energy,0)+$1::double precision,$2::double precision) WHERE user_id=$3 RETURNING energy",
+                    GREET_ENERGY, ENERGY_MAX, uid)
+                added[uid] = (await jm_add(c, uid, money))[1]
+    a, b = _ltr_name(user.id, user.full_name), _ltr_name(target.id, target.full_name)
+    rlm = "\u200f"
+    em = _tge(GREET_EID, "👋")
+    text = (f"<b>{rlm}{em} {random.choice(GREET_LINES[kind]).format(a=a, b=b)}\n\n"
+            f"{rlm}{ce('energy', 1, '⚡')} هر دوتون +{_fmt_en(GREET_ENERGY)} انرژی گرفتید\n"
+            f"{rlm}حال {b}: {_fmt_en(float(energy[target.id]) / ENERGY_MAX * 100)}٪\n"
+            f"{rlm}حال {a}: {_fmt_en(float(energy[user.id]) / ENERGY_MAX * 100)}٪\n\n"
+            f"{rlm}{GIFT_MONEY_CE} {money:,} تومن رفت تو پروفیت هر دوتون!")
+    full = [n for uid, n in ((user.id, a), (target.id, b)) if added[uid] < money]
+    if full:
+        text += f"\n{rlm}⚠️ پروفیتِ {' و '.join(full)} پر شده؛ بنویس «پروفیت» و برداشت کن."
+    await msg.reply_text(text + "</b>", parse_mode="HTML")
+    return True
 # قالب‌ها: {a} = کسی که بغل/بوس کرده، {b} = طرف مقابل
 HUG_LINES = {
     "hug": [
@@ -33287,6 +33374,11 @@ HUG_MONEY_LINES = [
     "{m} هر کدومتون {n} تومن جایزه گرفتید! (رفت تو پروفیت)",
     "{m} {n} تومن به پروفیت هر دو نفرتون رفت!",
 ]
+
+
+def gift_relation(idx: int) -> int:
+    """آخرین هدیه ۱۰ رابطه، هر پله پایین‌تر یکی کمتر (حداقل ۱)."""
+    return max(1, 10 - (len(GIFTS) - 1 - idx))
 
 
 def _gift_glyph(g: dict) -> str:
@@ -33443,6 +33535,7 @@ async def gift_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log.exception("gift failed")
         await q.answer("خطا، دوباره امتحان کن.", show_alert=True)
         return
+    rel = await add_relation(pool, frm, to, gift_relation(idx))
     await q.answer("هدیه فرستاده شد 🎁")
     tname = (context.application.bot_data.get("gf_names", {}).get((q.message.chat_id, to))
              or await pool.fetchval("SELECT name FROM users WHERE user_id = $1", to) or "کاربر")
@@ -33451,7 +33544,8 @@ async def gift_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"{_gift_glyph(g)} {html.escape(g['name'])} فرستاد!\n\n"
         f"«{html.escape(g['line'])}»\n\n"
         f"{ce('energy', 1, '⚡')} +{_fmt_en(g['energy'])} انرژی برای گیرنده\n"
-        f"{energy_bar(new_en)} {_fmt_en(float(new_en) / ENERGY_MAX * 100)}٪</b>",
+        f"{energy_bar(new_en)} {_fmt_en(float(new_en) / ENERGY_MAX * 100)}٪\n\n"
+        f"💞 میزان رابطه: {rel} (+{gift_relation(idx)})</b>",
         parse_mode="HTML",
     )
     await task_event(context.bot, q.message.chat_id, frm, "gift", name=q.from_user.full_name)
@@ -34839,6 +34933,9 @@ async def marriage_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text
         await msg.reply_text("💍 خواستگاری فقط از طرف مرد به زن امکان‌پذیره؛ مرد باید روی پیام زن ریپلای کنه و «ازدواج» بنویسه."); return True
     if me['spouse_id'] or other['spouse_id']:
         await msg.reply_text("یکی از شما در حال حاضر متأهله."); return True
+    rel,_=await couple_info(user.id,target.id)
+    if rel < MARRY_RELATION:
+        await msg.reply_text(f"💞 برای ازدواج رابطه‌تون باید به {MARRY_RELATION} برسه؛ الان {rel} هست. با بوس، بغل و هدیه بیشترش کنید."); return True
     bride=target
     groom=user
     await pool.execute("INSERT INTO marriage_proposals(bride_id,groom_id,chat_id,created_at) VALUES($1,$2,$3,$4) ON CONFLICT(bride_id) DO UPDATE SET groom_id=EXCLUDED.groom_id,chat_id=EXCLUDED.chat_id,created_at=EXCLUDED.created_at",bride.id,groom.id,msg.chat_id,time.time())
@@ -34853,6 +34950,8 @@ async def marriage_cb(update,context):
     if act=="no":
         await pool.execute("DELETE FROM marriage_proposals WHERE bride_id=$1",bride)
         await q.answer("درخواست رد شد."); await q.edit_message_text("💔 درخواست ازدواج رد شد."); return
+    if (await couple_info(bride,groom))[0] < MARRY_RELATION:
+        await q.answer(f"رابطه‌تون هنوز به {MARRY_RELATION} نرسیده.",show_alert=True); return
     async with pool.acquire() as c:
         async with c.transaction():
             rows=await c.fetch("SELECT user_id,gender,spouse_id FROM users WHERE user_id=ANY($1::bigint[]) FOR UPDATE",[bride,groom])
@@ -35722,7 +35821,7 @@ async def hug_kiss(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str
     last_pair=await pool.fetchval("SELECT last_ts FROM affection_cooldowns WHERE actor_id=$1 AND target_id=$2",user.id,target.id) or 0
     left=HUG_COOLDOWN-(now-float(last_pair))
     if left>0:
-        await msg.reply_text(B(f"{HG_CE} باید {_duration_fa(int(left)+1)} صبر کنی تا دوباره بوس یا بغل کنی."),parse_mode="HTML"); return True
+        await msg.reply_text(B(f"{HG_CE} باید {_duration_fa(int(left)+1)} صبر کنی تا دوباره سلام، بوس یا بغل کنی."),parse_mode="HTML"); return True
     married=bool(me['spouse_id']) or bool(them['spouse_id'])
     affair=False; cheater_id=None; spouse_id=None
     if me['spouse_id'] and int(me['spouse_id'])!=target.id:
@@ -35752,10 +35851,8 @@ async def hug_kiss(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str
             t_en=await c.fetchval("UPDATE users SET energy=LEAST(energy+$1,$2) WHERE user_id=$3 RETURNING energy",gain_t,ENERGY_MAX,target.id)
             s_jm,_s_add=await jm_add(c,user.id,money)   # پول بوس/بغل میره تو پروفیت
             t_jm,_t_add=await jm_add(c,target.id,money)
-    rel_note=""
-    if kind=="kiss" and me['spouse_id'] and int(me['spouse_id'])==target.id:
-        _rel=await add_relation(pool,user.id,target.id,KISS_RELATION)
-        rel_note=f"\n\n💞 میزان رابطه: {_rel} (+{KISS_RELATION})"
+    _rel=await add_relation(pool,user.id,target.id,HUG_RELATION)
+    rel_note=f"\n\n\u200f💞 میزان رابطه: {_rel} (+{HUG_RELATION})"
     a=_ltr_name(user.id,user.full_name); b=_ltr_name(target.id,target.full_name)
     pct=lambda e: f"{_fmt_en(float(e)/ENERGY_MAX*100)}٪"
     RLM="\u200f"
@@ -35802,7 +35899,8 @@ PILL_PRICE = 15_000
 SEX_COOLDOWN = 120 * 60       # هر زوج هر ۱۲۰ دقیقه یه بار
 SEX_ENERGY = 15.0             # انرژی هر دو نفر
 SEX_RELATION = 5              # میزان رابطه‌ی هر سکس
-KISS_RELATION = 2             # میزان رابطه‌ی هر بوس بین زوجین
+HUG_RELATION = 2              # میزان رابطه‌ی هر بوس یا بغل
+MARRY_RELATION = 50           # حداقل رابطه برای ازدواج
 SEX_REQ_TTL = 300
 SHOP_QTYS = (1, 5, 10)
 # (کلید، ستون موجودی، اسم، قیمت، ایموجی پرمیوم، جنسیت خریدار)
@@ -36256,6 +36354,9 @@ async def gift_hug_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text
     kind = HUG_WORDS.get(key)
     if kind:
         return await hug_kiss(update, context, kind)
+    hello = GREET_WORDS.get(key)
+    if hello:
+        return await greet(update, context, hello)
     fun = PAIR_FUN_WORDS.get(key)
     if fun:
         return await pair_fun(update, context, fun)
