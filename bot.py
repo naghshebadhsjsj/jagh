@@ -174,14 +174,6 @@ def ce(section: str, slot: int, fallback: str) -> str:
     return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>'
 
 
-def emoji_vars() -> dict:
-    """هر بار تازه ساخته میشه تا تغییرات /setemoji بدون ری‌استارت اعمال بشه."""
-    return dict(
-        HD=ce("jagh", 1, "🤛") + ce("jagh", 2, "💦"),
-        FIRE=ce("jagh", 3, "🔥"),
-        TROPHY=ce("jagh", 4, "🏆"),
-        MEH=ce("jagh", 5, "😐"),
-    )
 
 
 # ───────────────────────── تنظیمات ─────────────────────────
@@ -468,7 +460,7 @@ def _ub_home_kb() -> InlineKeyboardMarkup:
 
 
 def _ub_code_view(st: dict):
-    shown = " ".join(list(st["code"]) + ["•"] * (_UB_CODE_LEN - len(st["code"])))
+    shown = " ".join(list(st["code"]) + ["•"] * (st.get("len", _UB_CODE_LEN) - len(st["code"])))
     text = f"🔐 کدی که تلگرام برای {st['phone']} فرستاد رو با دکمه‌ها بزن\n\n{shown}\n\n(کد رو تو چت نفرست؛ تلگرام باطلش می‌کنه.)"
     d = lambda x: btn(str(x), None, callback_data=f"ub:d:{x}")
     rows = [[d(1), d(2), d(3)], [d(4), d(5), d(6)], [d(7), d(8), d(9)],
@@ -556,13 +548,13 @@ async def userbot_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif act in ("d", "del", "ok"):
             if not st or st["step"] != "code":
                 await q.answer("این مرحله تموم شده؛ دوباره «ورود با شماره» رو بزن.", show_alert=True); return
-            if act == "d" and len(st["code"]) < _UB_CODE_LEN:
+            if act == "d" and len(st["code"]) < st.get("len", _UB_CODE_LEN):
                 st["code"] += p[2]
             elif act == "del":
                 st["code"] = st["code"][:-1]
-            elif act == "ok" and len(st["code"]) < 4:
+            elif act == "ok" and len(st["code"]) < st.get("len", _UB_CODE_LEN):
                 await q.answer("کد کامل نیست.", show_alert=True); return
-            if act == "ok" or len(st["code"]) >= _UB_CODE_LEN:
+            if act == "ok" or len(st["code"]) >= st.get("len", _UB_CODE_LEN):
                 await q.answer("⏳ در حال ورود...")
                 res = await _ub_submit_code(context.bot, uid, st)
                 if uid in _UB_LOGIN and st["step"] == "code":
@@ -625,7 +617,8 @@ async def userbot_login_input(update: Update, context: ContextTypes.DEFAULT_TYPE
             client = TelegramClient(StringSession(), int(os.environ["TELEGRAM_API_ID"].strip()), os.environ["TELEGRAM_API_HASH"].strip())
             await client.connect()
             sent = await client.send_code_request(phone)
-            st.update(client=client, phone=phone, hash=sent.phone_code_hash, code="", step="code", t=time.time())
+            st.update(client=client, phone=phone, hash=sent.phone_code_hash, code="", step="code", t=time.time(),
+                      len=getattr(sent.type, "length", None) or _UB_CODE_LEN)   # طول واقعی کد رو تلگرام میگه
             ctext, kb = _ub_code_view(st)
             await _ub_edit(bot, st, ctext, kb)
         else:
@@ -642,10 +635,6 @@ async def userbot_login_input(update: Update, context: ContextTypes.DEFAULT_TYPE
         await bot.send_message(msg.chat_id, f"❌ ورود نشد: {type(e).__name__}: {str(e)[:150]}\nدوباره از «یوزربات» امتحان کن.")
     return True
 
-TRIGGER_WORD = ""
-COOLDOWN_SECONDS = 5 * 60 + 5  # پایه ۵:۰۵؛ با پنج ارتقا به ۴:۴۰ می‌رسد
-MIN_REWARD = 500     # پول هر امتیاز (تومن)، شانسی بین این دو عدد
-MAX_REWARD = 1200
 
 # ───────────────────────── کاراکترها ─────────────────────────
 # هر کاربر یه کاراکتر داره که با بالا رفتن موجودیش ارتقا می‌گیره (۱۰ سطح).
@@ -755,8 +744,6 @@ def msg_level(n: int) -> int:
     return lv
 
 
-def msg_char_level(n: int) -> int:
-    return min(msg_level(n), len(LEVEL_THRESHOLDS))   # برای انتخاب کاراکتر/عکس (۱ تا ۱۰)
 
 
 # ───── سطح کاراکتر = بر اساس واحد درسی + مدرک (نه تعداد پیام) ─────
@@ -791,43 +778,12 @@ def row_level(row) -> int:
         return 1
 
 
-def msg_level_pct(n: int) -> float:
-    n = int(n or 0)
-    lv = msg_level(n)
-    lo, hi = msg_level_need(lv), msg_level_need(lv + 1)
-    return max(0.0, min(100.0, (n - lo) / max(1, hi - lo) * 100))
 
 
-LEVELUP_TIERS = [   # (از سطح، جمله‌ی سطح) — هرچی سطح بالاتر، لحن سنگین‌تر
-    (2, "تازه داری گرم می‌گیری؛ گپ کم‌کم باهات آشنا میشه"),
-    (4, "دیگه تو گپ یه چهره‌ی شناخته‌شده‌ای"),
-    (7, "بچه‌های گپ بدون تو حال نمی‌کنن"),
-    (10, "رسماً از قدیمی‌های گپی؛ اسمت رو همه می‌شناسن"),
-    (15, "ستون گپ شدی؛ اگه تو نباشی گپ خاموش میشه"),
-    (25, "افسانه‌ی گپی؛ بقیه به پیام‌هات غبطه می‌خورن"),
-    (40, "اسطوره‌ی زنده‌ی گپ؛ تاریخ این گروه با اسم تو نوشته میشه"),
-    (60, "خدای گپ؛ دیگه کسی نمی‌تونه بهت برسه"),
-]
 
 
-def levelup_text(name_link: str, lvl: int, cur: int) -> str:
-    line = LEVELUP_TIERS[0][1]
-    for frm, tx in LEVELUP_TIERS:
-        if lvl >= frm:
-            line = tx
-    left = msg_level_need(lvl + 1) - int(cur)
-    return (f"{TROPHY_CE} {name_link} رسید به لول {lvl}!\n"
-            f"{line}.\nالان با این گپ صمیمی‌تر شدی\n\n"
-            f"{MONEY_CE} اینم جایزت: {LEVEL_UP_PRIZE:,} تومن\n"
-            f"تا لول {lvl + 1} هم {left:,} پیام دیگه مونده")
 
 
-def level_for(jaghs: int) -> int:
-    lvl = 1
-    for i, need in enumerate(LEVEL_THRESHOLDS, 1):
-        if jaghs >= need:
-            lvl = i
-    return lvl
 
 
 # کانال‌های اجباری
@@ -836,39 +792,8 @@ CHANNELS = ["@selfsaz_iran", "@JinGo_Game"]  # عضویت اجباری در هر
 # متن پاسخ ربات بر اساس مبلغ.
 # هر ردیف: (حداکثر مبلغ, [متن‌ها]). اولین ردیفی که مبلغ بهش بخوره انتخاب میشه
 # و یکی از متن‌هاش رندوم میاد. {amount} = مبلغ
-REPLY_TIERS = [
-    (240, [
-        "این یکی خیلی معمولی بود 😅 فقط {amount} تومن گیرت اومد {MEH}",
-        "شروع بدی نبود، ولی هنوز جا برای پیشرفت داری! {amount} تومن گرفتی {HD}",
-    ]),
-    (540, [
-        "بد نبود! {amount} تومن به حسابت اضافه شد {HD}",
-        "یه حرکت قابل‌قبول؛ جایزه‌ات {amount} تومنه {HD}",
-    ]),
-    (840, [
-        "آفرین! این یکی حسابی به هدف زد؛ {amount} تومن بردی {HD}",
-        "خوبه! با این حرکت {amount} تومن به جیب زدی {HD}",
-    ]),
-    (1080, [
-        "ترکوندی! {amount} تومن جایزه گرفتی {FIRE}{HD}",
-        "چه اجرای قدرتمندی! {amount} تومن مال تو شد {FIRE}{HD}",
-    ]),
-    (1200, [
-        "افسانه‌ای بود! رکوردت با {amount} تومن ثبت شد {TROPHY}{HD}",
-        "جک‌پات! بهترین نتیجه رو زدی و {amount} تومن بردی {TROPHY}{HD}",
-    ]),
-]
 
 
-def pick_reply(amount: int, tier_amount: int | None = None) -> str:
-    """amount = پولی که نشون داده میشه؛ tier_amount = مبلغ پایه (بدون ضریب ایونت) برای انتخاب جمله."""
-    texts = REPLY_TIERS[-1][1]
-    ta = amount if tier_amount is None else tier_amount
-    for max_amount, tier_texts in REPLY_TIERS:
-        if ta <= max_amount:
-            texts = tier_texts
-            break
-    return random.choice(texts).format(amount=amount, **emoji_vars())
 
 
 logging.basicConfig(
@@ -5557,8 +5482,6 @@ async def _social_room_react(b,user):
 RP_CELLS = 24
 RP_TURN_SECS = 60
 RP_LOBBY_SECS = 120
-RP_DONE_SHOW = 0
-RP_MAX_LOBBIES = 3
 _ROOM_TABLE_MAX_ACTIVE = 3
 _ROOM_TABLE_CREATE_LOCK = asyncio.Lock()
 _RP_LOCK = asyncio.Lock()
@@ -5990,8 +5913,6 @@ CR_MASS_S = 1.5
 CR_VMIN, CR_VMAX = 420.0, 2600.0
 CR_TURN_SECS = 60
 CR_LOBBY_SECS = 120
-CR_DONE_SHOW = 0
-CR_MAX_LOBBIES = 3
 CR_MAX_SHOTS = 120
 CR_MISS_LIMIT = 3
 _CR_LOCK = asyncio.Lock()
@@ -6726,7 +6647,6 @@ async def _g_myself_photo(qs, user):
 # ───── کاراکترهای ویژه ─────
 SPECIAL_KEY = "tired_prince"
 SPECIAL_NAME = "شاهزاده خسته"
-SPECIAL_PRICE = 1_200_000_000          # ۱٫۲B
 SPECIAL_WORK_MULT = 2                  # شاهزاده خسته: ۱۰۰٪ درآمد کار بیشتر (امتیاز و شیفت دو برابر)
 SPECIAL_HUG_ENERGY = 20.0              # دو کاراکتر جدید: هر بوس/بغل ۲۰ انرژی
 SPECIAL_HUG_KEYS = ("usa_rebel", "uk_lady")
@@ -6771,8 +6691,6 @@ async def special_current(uid: int):
         return None
 
 
-async def special_active(uid: int) -> bool:
-    return bool(await special_current(uid))
 
 
 async def special_key_active(uid: int, key) -> bool:
@@ -7251,7 +7169,6 @@ async def _p_game_mines_cashout(b, user):
 
 # ───── برج گنج (۸ طبقه؛ آسان = ۴ در، سخت = ۳ در؛ پشت یکی از درهای هر طبقه نگهبان است) ─────
 TOWER_FLOORS = 8
-TOWER_RTP = 0.95
 TOWER_MODES = {"easy": {"cols": 4, "fa": "آسان", "top": 5.0}, "hard": {"cols": 3, "fa": "سخت", "top": 7.0}}   # top = ضریب طبقه‌ی آخر (سقف)
 TOWER_COLS = 4                                                    # سازگاری با نسخه‌ی قبلی
 TOWER_MULTS = (1.26, 1.68, 2.25, 3.00, 4.00, 5.33, 7.11)          # فقط برای بازی‌های نیمه‌تمامِ نسخه‌ی قبلی
@@ -9279,7 +9196,6 @@ def settings_keyboard(uid: int) -> InlineKeyboardMarkup:
     ])
 
 
-JM_CELLS = 10   # تعداد خونه‌های نوار پروفیت (جاهای دیگه‌ی ربات)
 PANEL_BAR_CELLS = 6   # تعداد خونه‌های نوارهای پنل «خودم»؛ اگه هنوز نوار میره خط بعد، کمترش کن (مثلا 6)
 
 
@@ -9330,15 +9246,6 @@ def jm_bar_line(amount) -> str:
     return f"{JM_CE} پروفیت\n{_panel_bar('jm', '🟪', '▫️', a / JM_CAP * 100)}"
 
 
-def level_progress_pct(lvl: int, jaghs: int, work_count: int = 0) -> float:
-    """درصد پیشرفت تا کاراکتر بعدی (همون منطق card_text)."""
-    n = len(LEVEL_THRESHOLDS)
-    if lvl >= n:
-        return 100.0
-    if lvl == n - 1 and jaghs >= LEVEL_THRESHOLDS[-1] and work_count < 1200:
-        return min(100.0, work_count / 1200 * 100)   # آخرین پله: ۱۲۰۰ کار
-    lo, hi = LEVEL_THRESHOLDS[lvl - 1], LEVEL_THRESHOLDS[lvl]
-    return max(0.0, min(100.0, (jaghs - lo) / (hi - lo) * 100))
 
 
 def level_bar_line(pct: float) -> str:
@@ -10348,16 +10255,11 @@ async def show_tasks_from_callback(q, uid):
 # ───────────────────── جاسوسی ─────────────────────
 SPY_EID = "5805161437466726782"
 SPY_CE = f'<tg-emoji emoji-id="{SPY_EID}">🕵️</tg-emoji>'
-SPY_PRICE = 1_400_000
-SPY_DAILY_LIMIT = 5
 
 def _spy_day_key():
     from zoneinfo import ZoneInfo
     return datetime.now(ZoneInfo("Asia/Tehran")).strftime("%Y-%m-%d")
 
-BG_PRICE = 1_400_000
-BG_COOLDOWN = 4 * 3600   # هر ۴ ساعت یک بار فعال میشه؛ همون ۴ ساعت هم حداکثر مدت سپره
-BG_EMOJI = "🛡"
 
 
 
@@ -21899,30 +21801,6 @@ async def emoji_ids(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await msg.reply_text("\n".join(ids[:40]))
 
 
-async def support_emoji_code_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """پشتیبان روی پیام ایموجی ریپلای می‌کند و «.کدشو میخوام» می‌فرستد."""
-    msg = update.effective_message
-    user = update.effective_user
-    if not msg or not user or msg.chat.type != "private":
-        return
-    if not (has_perm(user.id, "panel") and has_perm(user.id, "miniapp")):
-        return
-    target = msg.reply_to_message
-    if target is None:
-        await msg.reply_text("برای گرفتن کد، روی پیام ایموجی پرمیوم ریپلای کن و بنویس: .کدشو میخوام")
-        return
-    ids = []
-    for entity in list(target.entities or []) + list(target.caption_entities or []):
-        if entity.type == "custom_emoji" and entity.custom_emoji_id and entity.custom_emoji_id not in ids:
-            ids.append(entity.custom_emoji_id)
-    if not ids:
-        await msg.reply_text("در پیام ریپلای‌شده ایموجی پرمیوم پیدا نکردم. پیام اصلی را فوروارد کن و دوباره امتحان کن.")
-        return
-    lines = [f'<tg-emoji emoji-id="{eid}">▫️</tg-emoji> <code>{eid}</code>' for eid in ids[:40]]
-    try:
-        await msg.reply_text("🧩 کد ایموجی پرمیوم:\n" + "\n".join(lines), parse_mode="HTML")
-    except Exception:
-        await msg.reply_text("🧩 کد ایموجی پرمیوم:\n" + "\n".join(ids[:40]))
 
 
 async def emoji_ids_auto(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -22157,8 +22035,6 @@ def load_font(size: int):
     return ImageFont.truetype(BytesIO(base64.b64decode("".join(_DIGIT_FONT_B64.split()))), size)
 
 
-def font_path() -> Path | None:
-    return _first_existing(BASE_DIR / "DejaVuSans-Bold.ttf", BASE_DIR / "fonts" / "DejaVuSans-Bold.ttf")
 
 
 def render_card_image(gender: str, level: int, balance: int) -> BytesIO | None:
@@ -22433,7 +22309,6 @@ async def set_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ───────────────────────── شغل‌ها ─────────────────────────
 # با نوشتن «شغل» یا «شغل ها» لیست شغل‌ها میاد: حقوق + اینکه چند امتیاز مونده تا اون شغل.
-JOB_REQUIRED_JAGHS = [5, 100, 250, 450, 700, 1000, 1400, 1800, 2150, 2500]
 JOB_PAY = [
     ("60K", "60K"), ("105K", "105K"), ("181K", "181K"), ("243K", "243K"), ("436K", "436K"),
     ("592K", "592K"), ("800K", "800K"), ("1.1M", "1.1M"), ("1.5M", "1.5M"), ("1.8M", "1.8M"),
@@ -22879,19 +22754,6 @@ def _edu_cd(row) -> float:
     return float(EDU_COOLDOWN)
 
 
-def _units_left_for_next_job(row, units: int) -> tuple[str, str]:
-    gender = row["gender"]
-    jobs = JOBS.get(gender, [])
-    job_index = _jlvl(row)
-    if job_index >= len(jobs):
-        return "شغل بعدی", "همه‌ی شغل‌ها رو گرفتی 👑"
-    job_name = jobs[job_index][0]
-    degree_need = JOB_DEGREE_NEED[job_index] if job_index < len(JOB_DEGREE_NEED) else 0
-    if degree_need <= 0 or _edeg(row) >= degree_need:
-        return job_name, "واحد اضافه‌ای لازم نیست؛ مدرک لازم رو داری ✅"
-    required_units = EDU_DEGREES[degree_need - 1][1]
-    remaining = max(0, required_units - int(units))
-    return job_name, f"{remaining:,} واحد"
 
 
 def _subj_label(key: str) -> str:
@@ -23387,7 +23249,6 @@ def lock_open() -> str:
 SHIFT_COOLDOWN = 12 * 60 + 30
 SHIFT_WORDS = {"کار", "شیفت", "shift"}
 SHIFT_EMOJI_START = "5379844406830476532"  # اول پنل شیفت
-SHIFT_EMOJI_DONE = "5183926089189163699"   # اول متن نتیجه
 
 
 def _te(eid: str, fallback: str) -> str:
@@ -23994,14 +23855,6 @@ SHIFT_OUTRO = {
     ],
 }
 
-SHIFT_PAY_LINES = [
-    "حقوق این شیفت: {pay} تومن 🤑 (یه لبخند هم بدون هزینه!)",
-    "حقوق این شیفت: {pay} تومن، مستقیم رفت تو جیبت! 😎",
-    "حقوق این شیفت: {pay} تومن؛ این یعنی دسترنجِ بی‌نقص! 🔥",
-    "حقوق این شیفت: {pay} تومن و یه عالمه حس خوب! ✨",
-    "حقوق این شیفت: {pay} تومن، آماده‌ی خرج‌کردن؟ 💸",
-    "حقوق این شیفت: {pay} تومن؛ دمت گرم، سخت‌کوش! 💪",
-]
 
 _SHIFT_LAST: dict = {}
 
@@ -24208,7 +24061,6 @@ MINES_TILE_EID = "5256156224948284902"
 MINES_GEM_EID = "6170417452162225096"
 MINES_CASHOUT_EID = "5381992813896412558"
 MINES_BOMB_CE = f'<tg-emoji emoji-id="{MINES_BOMB_EID}">💣</tg-emoji>'
-MINES_TILE_CE = f'<tg-emoji emoji-id="{MINES_TILE_EID}">▢</tg-emoji>'
 MINES_GEM_CE = f'<tg-emoji emoji-id="{MINES_GEM_EID}">💠</tg-emoji>'
 MINES_CASHOUT_CE = f'<tg-emoji emoji-id="{MINES_CASHOUT_EID}">💰</tg-emoji>'
 
@@ -24221,8 +24073,6 @@ SLOT_TIERS = [(60, 2.0), (53, 1.8), (46, 1.7), (36, 1.5), (28, 1.3), (22, 1.2), 
 # کولداون بازی‌ها: بالا (CASINO_COOLDOWN_SLOW / CASINO_COOLDOWN_FAST)
 
 # ───── جینگو بت: شرط شانسی بدون سقف؛ برد همیشه ×۱٫۸ (ضریب به کاربر نشون داده نمیشه) و هر ۱۵ ثانیه یک بار ─────
-JINGO_BET_EID = "5442961846053118972"      # آیکن دکمه‌ی پنل
-JINGO_NAME_EID = "5368698786308708223"     # ایموجی کنار مبلغ
 JINGO_WIN_EID = "5402609202378062848"      # ایموجی بعد از جمله‌ی برد
 JINGO_WIN_LINES = ("دسخوش حاجی", "ترکوندی شیر")
 JINGO_LOSE_LINES = (("به قول قلعه نویی بازیه دیگه", "5368779029182695865"),
@@ -26774,7 +26624,6 @@ def _cg_gif(frames, ms, loop):
 
 
 
-_CRASH_GIFS: tuple | None = None
 _CG_FLY_BASE: list | None = None
 
 
@@ -26827,12 +26676,6 @@ def crash_fall_gif(m: float) -> bytes:
     return _cg_gif(frames, 70, 1)
 
 
-def _crash_gifs():
-    """(گیف پرواز حلقه‌ای، گیف سقوط) موشک کاغذی؛ یه بار ساخته و کش میشه."""
-    global _CRASH_GIFS
-    if _CRASH_GIFS is None:
-        _CRASH_GIFS = (_cg_gif(_cg_fly(), 70, 0), _cg_gif(_cg_fall(), 70, 1))
-    return _CRASH_GIFS
 
 
 def _gif_file(data: bytes, name: str) -> BytesIO:
@@ -28287,9 +28130,7 @@ async def casino_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
 
 # ───────────────────────── دوئل درسی ─────────────────────────
 # ده سؤال به نوبت؛ هر پاسخ درست یک امتیاز دارد و برنده بر اساس مجموع امتیاز مشخص می‌شود.
-DUEL_PRIZE = 100
 DUEL_COOLDOWN = 5 * 60
-DUEL_WAIT = 5
 DQ_TIME = 15
 DUEL_MIN_BET = 100
 DQ_UNITS = 5
@@ -28847,8 +28688,6 @@ async def gw_all_chunks(gid: int) -> list[str]:
     return chunks
 
 
-async def gw_top_text(gid: int, staff: bool = False) -> str:
-    return (await gw_top_view(gid, staff))[0]
 
 
 async def gw_refs_text(gid: int, uid: int) -> list[str]:
@@ -31423,7 +31262,6 @@ def tier_cfg(kind: str, tier: str) -> dict:
 
 
 ROBBERY_PENALTY_MAX_BAL = 7_000_000   # فقط وقتی موجودی جیبِ کاربر ≤ ۷ میلیون باشه موقع گیر افتادن جریمه کم میشه؛ بیشتر از این: جریمه‌ای نیست
-ROBBERY_TRACE_STEP = 12
 ROBBERY_TRACE_LIMIT = 100
 ROBBERY_TRACE_CLEAN_COST = 1_300_000
 ROBBERY_TRACE_CLEAN_AMOUNT = 12
@@ -32094,9 +31932,6 @@ async def _save_staff(uid: int):
     )
 
 
-def is_managed_support(uid: int) -> bool:
-    """پشتیبانی که یه پشتیبانِ مدیر انتخابش کرده: مینی‌اپ (و پیام‌های گروه‌ها) براش فعال نیست. صاحب‌ها هیچ‌وقت شامل نمیشن."""
-    return uid not in OWNER_IDS and any(uid in v for v in STAFF_MANAGE.values())
 
 
 def can_manage_staff(actor: int, target: int) -> bool:
@@ -32108,12 +31943,6 @@ def can_manage_staff(actor: int, target: int) -> bool:
     return "staff" in STAFF.get(actor, ()) and target in STAFF_MANAGE.get(actor, ()) and target != actor
 
 
-def grantable_perms(actor: int) -> dict:
-    """دسترسی‌هایی که actor می‌تونه روشن/خاموش کنه. پشتیبان فقط چیزهایی رو که خودش داره (و نه «staff») می‌تونه بده/بگیره."""
-    if actor in OWNER_IDS:
-        return dict(SUPPORT_PERMS)
-    mine = STAFF.get(actor, set())
-    return {k: v for k, v in SUPPORT_PERMS.items() if k != "staff" and k in mine}
 
 
 def can_toggle_perm(actor: int, uid: int, perm: str) -> bool:
@@ -33127,7 +32956,6 @@ ENERGY_CELLS = 10    # تعداد خونه‌های نوار
 ENERGY_START = 50.0  # انرژی اولیه‌ی همه
 ENERGY_LOW = 30.0    # زیر این عدد «انرژی کم» حساب میشه
 WORK_LOW_MULT = 0.75  # انرژی کم: درآمد شیفت کاری ۲۵٪ کمتر
-POINTS_LOW_MULT = 0.5  # انرژی کم: پول امتیاز نصف
 CAR_LOW_MULT = 0.75  # انرژی کم: درآمد ماشین ۲۵٪ کمتر
 ROB_LOW_MULT = 0.8   # انرژی کم: شانس موفقیت خلاف ۲۰٪ کمتر (یعنی بیشتر گیر میفته)
 
@@ -33141,10 +32969,6 @@ def energy_bar(energy) -> str:
     return _custom_bar("energy", e / ENERGY_MAX * 100, ENERGY_CELLS)
 
 
-def energy_pct_line(energy) -> str:
-    """فقط درصد انرژی (بدون نوار) — برای پیام کسب امتیاز."""
-    e = max(0.0, min(ENERGY_MAX, float(energy or 0)))
-    return f"{ce('energy', 1, '⚡')} انرژی: {_fmt_en(e / ENERGY_MAX * 100)}٪"
 
 
 def energy_line(energy) -> str:
@@ -33156,10 +32980,6 @@ def energy_line(energy) -> str:
 POWERS_EID = "5204118276635892650"
 POWERS_CE = f'<tg-emoji emoji-id="{POWERS_EID}">💪</tg-emoji>'
 THEFT_EID = "5316700038162817675"
-THEFT_CE = f'<tg-emoji emoji-id="{THEFT_EID}">🥷</tg-emoji>'
-THEFT_COOLDOWN = 3 * 3600
-THEFT_MIN = 100_000
-THEFT_MAX = 350_000
 
 
 
@@ -33172,16 +32992,6 @@ JM_MIN = 50_000         # حداقل موجودی برای برداشت
 JM_WORDS = {"پروفیت", "profit", "حقوق", "درامد", "درآمد", "دستگاهامتیاز", "دستگاهخسته"}
 
 
-def jm_status_line(amount: int) -> str:
-    """وضعیت دستگاه برای پنل «خودم»."""
-    amount = int(amount or 0)
-    if amount >= JM_CAP:
-        st = "پره! بنویس «پروفیت» ✅"
-    elif amount >= JM_MIN:
-        st = "آماده‌ی برداشته ✅"
-    else:
-        st = f"هنوز آماده نیست ❌ (حداقل {JM_MIN:,} تومن)"
-    return f"{JM_CE} پروفیت: {amount:,} / {JM_CAP:,} تومن — {st}"
 
 
 async def jm_add(c, uid: int, amount: int):
@@ -33558,7 +33368,6 @@ ADOPT_WORDS = {"جینگوفرزندخواندگی", "جینگوفرزندخون
                "جینگوفرزندخونده", "جینگوفرزندخوانده", "جینگوفرزندخوندهگرفتن", "جینگوفرزندخواندهگرفتن"}
 TREE_WORDS = {"شجرهنامه", "شجرهنامهخانواده", "درختخانواده", "جینگوشجرهنامه"}
 ADOPT_REQ_TTL = 3600
-TREE_MAX_DEPTH = 6
 
 
 async def _adopt_is_ancestor(anc: int, uid: int) -> bool:
@@ -33734,54 +33543,8 @@ async def family_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ───── شجره‌نامه (عکس) ─────
-async def _tree_build(pid: int, visited: set, depth: int) -> dict:
-    visited.add(pid)
-    row = await get_user(pid)
-    partner = int(row["spouse_id"]) if row and row["spouse_id"] else None
-    kids = await pool.fetch("SELECT child_id, parent1_id, parent2_id, created_at FROM adoptions WHERE parent1_id=$1 OR parent2_id=$1 ORDER BY created_at", pid)
-    if partner is None and kids:   # طلاق گرفته‌ن ولی فرزندها هنوز به هر دو وصلن
-        k0 = kids[0]
-        partner = int(k0["parent2_id"]) if int(k0["parent1_id"]) == pid else int(k0["parent1_id"])
-    people = [pid]
-    child_rows = list(kids)
-    if partner and partner not in visited:
-        people.append(partner); visited.add(partner)
-        child_rows += list(await pool.fetch("SELECT child_id, parent1_id, parent2_id, created_at FROM adoptions WHERE parent1_id=$1 OR parent2_id=$1 ORDER BY created_at", partner))
-    child_ids, seen_c = [], set()
-    for r in sorted(child_rows, key=lambda r: float(r["created_at"])):
-        c = int(r["child_id"])
-        if c not in seen_c:
-            seen_c.add(c); child_ids.append(c)
-    children = []
-    if depth < TREE_MAX_DEPTH:
-        for c in child_ids:
-            if c not in visited:
-                children.append(await _tree_build(c, visited, depth + 1))
-    return {"people": people, "children": children}
 
 
-async def tree_data(uid: int):
-    """(درخت، اطلاعات کاربرها) — از بالاترین جد شروع میشه و تا همه‌ی نوه‌ها پایین میاد."""
-    cur = uid
-    for _ in range(TREE_MAX_DEPTH):
-        par = await pool.fetchrow("SELECT parent1_id, parent2_id FROM adoptions WHERE child_id=$1", cur)
-        if not par:
-            break
-        p1, p2 = int(par["parent1_id"]), int(par["parent2_id"])
-        if not await pool.fetchval("SELECT 1 FROM adoptions WHERE child_id=$1", p1) and await pool.fetchval("SELECT 1 FROM adoptions WHERE child_id=$1", p2):
-            cur = p2
-        else:
-            cur = p1
-    tree = await _tree_build(cur, set(), 0)
-    ids = []
-    def walk(n):
-        ids.extend(n["people"])
-        for c in n["children"]:
-            walk(c)
-    walk(tree)
-    rows = await pool.fetch("SELECT user_id, name, gender FROM users WHERE user_id=ANY($1::bigint[])", ids)
-    info = {int(r["user_id"]): (r["name"], r["gender"]) for r in rows}
-    return tree, info
 
 
 # فونت فارسی (DejaVu Sans Bold، فقط حروف فارسی/لاتین/عدد) که تو خود کد گذاشته شده؛ پس شجره‌نامه دیگه به فایل فونت کنار bot.py نیاز نداره
@@ -34502,95 +34265,6 @@ def _tree_clean_name(name) -> str:
     return n or "کاربر"
 
 
-def render_family_tree(tree: dict, info: dict, me_id: int):
-    BW, BH, HG, SG, VG, M, TOP = 220, 74, 54, 44, 120, 60, 130
-    f_name = _tree_font(27); f_title = _tree_font(38); f_heart = _tree_font(34); f_tag = _tree_font(20)
-
-    def unit_w(n):
-        k = len(n["people"]); return BW * k + HG * (k - 1)
-
-    def sub_w(n):
-        if "_sw" in n:
-            return n["_sw"]
-        cw = sum(sub_w(c) for c in n["children"]) + SG * max(0, len(n["children"]) - 1)
-        n["_cw"] = cw; n["_sw"] = max(unit_w(n), cw)
-        return n["_sw"]
-
-    depth_max = [0]
-
-    def place(n, left, d):
-        sw = sub_w(n); n["cx"] = left + sw / 2; n["d"] = d; depth_max[0] = max(depth_max[0], d)
-        x = left + (sw - n["_cw"]) / 2
-        for c in n["children"]:
-            place(c, x, d + 1); x += sub_w(c) + SG
-
-    total_w = int(sub_w(tree)) + 2 * M
-    place(tree, M, 0)
-    W = max(total_w, 760)
-    shift = (W - total_w) / 2
-    H = TOP + (depth_max[0] + 1) * BH + depth_max[0] * VG + M
-    img = Image.new("RGB", (W, H), (20, 24, 43))
-    dr = ImageDraw.Draw(img)
-    for y in range(H):      # گرادیانت پس‌زمینه
-        t = y / max(1, H - 1)
-        dr.line([(0, y), (W, y)], fill=(int(20 + 22 * t), int(24 + 6 * t), int(43 + 30 * t)))
-    dr.text((W / 2, 62), _fa_text("شجره‌نامه‌ی خانواده"), font=f_title, fill=(255, 224, 140), anchor="mm")
-    dr.line([(W / 2 - 120, 100), (W / 2 + 120, 100)], fill=(255, 224, 140), width=3)
-    LINE = (150, 160, 205)
-
-    def box_left(n, i):
-        return n["cx"] + shift - unit_w(n) / 2 + i * (BW + HG)
-
-    def ytop(n):
-        return TOP + n["d"] * (BH + VG)
-
-    def draw_edges(n):
-        if not n["children"]:
-            return
-        yb = ytop(n) + BH
-        sx = n["cx"] + shift
-        ymid = yb + VG / 2
-        y0 = yb if len(n["people"]) == 1 else ytop(n) + BH / 2 + 20   # زوج: از زیر قلب
-        dr.line([(sx, y0), (sx, ymid)], fill=LINE, width=4)
-        xs = [c["cx"] + shift - unit_w(c) / 2 + BW / 2 for c in n["children"]]
-        dr.line([(min(xs + [sx]), ymid), (max(xs + [sx]), ymid)], fill=LINE, width=4)
-        for c, x in zip(n["children"], xs):
-            dr.line([(x, ymid), (x, ytop(c))], fill=LINE, width=4)
-            draw_edges(c)
-
-    draw_edges(tree)
-
-    def draw_nodes(n):
-        y = ytop(n)
-        for i, pid in enumerate(n["people"]):
-            nm, g = info.get(pid, (None, None))
-            x = box_left(n, i)
-            base = (66, 135, 245) if g == "m" else ((236, 100, 160) if g == "f" else (140, 150, 175))
-            fill = tuple(int(c * 0.28 + 14) for c in base)
-            me = pid == me_id
-            dr.rounded_rectangle([x, y, x + BW, y + BH], radius=20, fill=fill, outline=(255, 214, 90) if me else base, width=6 if me else 4)
-            txt = _tree_clean_name(nm)
-            while f_name.getlength(_fa_text(txt)) > BW - 44 and len(txt) > 2:
-                txt = txt[:-1]
-            if txt != _tree_clean_name(nm):
-                txt = txt.rstrip() + "…"
-            dr.text((x + BW / 2, y + BH / 2 - (10 if me else 0)), _fa_text(txt), font=f_name, fill=(255, 255, 255), anchor="mm")
-            if me:
-                dr.text((x + BW / 2, y + BH - 13), _fa_text("تو"), font=f_tag, fill=(255, 214, 90), anchor="mm")
-            if i == 1:   # قلب بین زوج
-                hx = x - HG / 2
-                dr.line([(hx - HG / 2 + 4, y + BH / 2), (hx + HG / 2 - 4, y + BH / 2)], fill=LINE, width=4)
-                dr.text((hx, y + BH / 2 - 2), "♥", font=f_heart, fill=(255, 90, 120), anchor="mm")
-        for c in n["children"]:
-            draw_nodes(c)
-
-    draw_nodes(tree)
-    if W > 2600:
-        r = 2600 / W
-        img = img.resize((2600, max(1, int(H * r))), Image.LANCZOS)
-    out = BytesIO(); img.save(out, "PNG", optimize=True); out.seek(0)
-    out.name = "family_tree.png"
-    return out
 
 
 # ── شجره‌نامه‌ی کارتی: والدین بالا، تو و همسرت وسط (با قلب)، فرزندها پایین؛ آواتار گرد با حلقه‌ی طلایی ──
@@ -35196,8 +34870,6 @@ def _heist_loot_value(items) -> int:
     return sum(HEIST_PAY[k] for k in items)
 
 
-def _heist_icons(items) -> str:
-    return " ".join(HEIST_MONEY_CE if k == "money" else HEIST_RUBY_CE for k in items) or "—"
 
 
 def _heist_time(g) -> str:
@@ -35205,8 +34877,6 @@ def _heist_time(g) -> str:
     return f"{left // 60}:{left % 60:02d}"
 
 
-def _heist_role_label(i: int) -> str:
-    return ["🔓", "💰", f'<tg-emoji emoji-id="{THEFT_EID}">🥷</tg-emoji>', "🚗"][i] + " " + HEIST_ROLES[i]
 
 
 def _heist_skill_view(p: dict, role: int) -> tuple[int, int, str]:
@@ -37531,7 +37201,6 @@ FF_PLATE_MAX = 8                            # حداکثر بشقاب (جمعا�
 FF_PLATE_COST = 7_000_000                   # قیمت هر بشقاب بعدی (7m)
 FF_BURN_AFTER = 30 * 60                     # غذای آماده اگه ۳۰ دقیقه برداشته نشه میسوزه
 FF_FRIDGE_CAP = 6                           # ظرفیت کل نوشیدنی و سس تو یخچال
-FF_STOCK_MAX = 30                           # حداکثر موجودی هر آیتم تو یخچال
 # غذا: (اسم، ایموجی پرمیوم، ایموجی جایگزین، هزینه‌ی پخت، فروش از، فروش تا، دقیقه‌ی پخت، مشتری تو هر ۲۵ دقیقه، اسم کوتاه دکمه)
 FF_FOODS = {
     "fries":   ("سیب زمینی سرخ‌کرده", "4992729985010631999", "🍟", 8_000,   12_000,  20_000,  8,  2, "سیب زمینی"),
@@ -37794,8 +37463,6 @@ def _ff_food_view(uid: int, d: dict, i: int):
     return B("\n".join(lines)), InlineKeyboardMarkup(rows)
 
 
-def _ff_order_txt(o: dict) -> str:
-    return " + ".join(f"{_ffce(k)} {_ffname(k)}" + (f" ×{q}" if int(q) > 1 else "") for k, q, _u in o["l"])
 
 
 def _ff_orders_view(uid: int, d: dict, now: float):
@@ -37877,23 +37544,6 @@ async def _ff_send_panel(bot, chat_id: int, uid: int, d: dict, now: float, reply
     return await send_html(bot, chat_id, text, reply_markup=kb, reply_parameters=rp)
 
 
-async def _ff_show_panel(q, uid: int, d: dict, now: float):
-    m = q.message
-    if getattr(m, "photo", None):
-        text, kb = _ff_panel(uid, d, now)
-        for cap in (text, _strip_te(text)):
-            try:
-                await q.edit_message_caption(caption=cap, parse_mode="HTML", reply_markup=kb)
-                return
-            except BadRequest as e:
-                if "not modified" in str(e).lower():
-                    return
-                log.warning("fastfood caption edit failed", exc_info=True)
-    try:
-        await m.delete()
-    except Exception:
-        pass
-    await _ff_send_panel(q.get_bot(), m.chat_id, uid, d, now)
 
 
 async def _ff_show_text(q, text: str, kb):
