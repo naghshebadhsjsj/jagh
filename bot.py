@@ -34963,6 +34963,106 @@ async def marriage_cb(update,context):
             await c.execute("DELETE FROM marriage_proposals WHERE bride_id=$1",bride)
             await c.execute("UPDATE users SET spouse_id=CASE WHEN user_id=$1 THEN $2 ELSE $1 END WHERE user_id IN ($1,$2)",bride,groom)
     await q.answer("مبارکه! 💍"); await q.edit_message_text("💍 ازدواجتون ثبت شد! از این به بعد با نوشتن «همسرم» می‌تونید خانواده و انرژی همسرتون رو ببینید.")
+    try:
+        await start_wedding(context, q.message.chat_id, bride, q.from_user.full_name, groom)
+    except Exception:
+        log.exception("wedding start failed")
+
+# ───── جشن عروسی: ۵ دقیقه تبریک و کادوی نقدی؛ کادو نصف‌نصف میره تو کیف پول عروس و داماد ─────
+WEDDING_SECONDS = 5 * 60
+WEDDING_GIFTS = (10_000, 50_000, 100_000)   # تومن
+_WEDDING_TASKS: set = set()
+
+
+def _wedding_text(p: dict, done: bool = False) -> str:
+    couple = f"{_ulink(p['bride'], p['bride_name'])} و {_ulink(p['groom'], p['groom_name'])}"
+    total = sum(p["givers"].values())
+    lines = [f"💒 <b>{'جشن تموم شد!' if done else 'جشن عروسی!'}</b>",
+             f"💍 {couple}",
+             f"\n🎉 تبریک‌ها: {len(p['cheers'])}",
+             f"🎁 مجموع کادوها: {total:,} تومن"]
+    if p["givers"]:
+        best = max(p["givers"], key=p["givers"].get)
+        lines.append(f"👑 دست‌ودلبازترین مهمون: {_ulink(best, p['names'][best])} ({p['givers'][best]:,} تومن)")
+    lines.append("\nمبارک باشه! 💞" if done else "\n⏳ ۵ دقیقه فرصت دارید تبریک بگید و کادو بدید؛ هر مهمون یه تبریک و یه کادو.")
+    return B("\n".join(lines))
+
+
+def _wedding_kb(bride: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [btn("🎉 تبریک", "success", callback_data=f"wd:c:{bride}:0")],
+        [btn(f"🎁 {a // 1000} هزار", "primary", callback_data=f"wd:g:{bride}:{a}") for a in WEDDING_GIFTS],
+    ])
+
+
+async def _wedding_end(bot, chat_id: int, message_id: int, parties: dict):
+    await asyncio.sleep(WEDDING_SECONDS)
+    p = parties.pop((chat_id, message_id), None)
+    if not p:
+        return
+    try:
+        await bot.edit_message_text(_wedding_text(p, True), chat_id=chat_id, message_id=message_id, parse_mode="HTML")
+    except Exception:
+        log.warning("wedding end edit failed", exc_info=True)
+
+
+async def start_wedding(context, chat_id: int, bride: int, bride_name: str, groom: int):
+    groom_name = await pool.fetchval("SELECT name FROM users WHERE user_id=$1", groom) or "داماد"
+    p = {"bride": bride, "bride_name": bride_name, "groom": groom, "groom_name": groom_name,
+         "end": time.time() + WEDDING_SECONDS, "cheers": set(), "givers": {}, "names": {}}
+    sent = await context.bot.send_message(chat_id, _wedding_text(p), parse_mode="HTML", reply_markup=_wedding_kb(bride))
+    parties = context.application.bot_data.setdefault("weddings", {})
+    parties[(chat_id, sent.message_id)] = p
+    task = asyncio.create_task(_wedding_end(context.bot, chat_id, sent.message_id, parties))
+    _WEDDING_TASKS.add(task)
+    task.add_done_callback(_WEDDING_TASKS.discard)
+
+
+async def wedding_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    _, act, bride, amount = q.data.split(":")
+    amount, uid = int(amount), q.from_user.id
+    p = context.application.bot_data.get("weddings", {}).get((q.message.chat_id, q.message.message_id))
+    if not p or p["bride"] != int(bride) or time.time() > p["end"]:
+        await q.answer("جشن تموم شده 🥲", show_alert=True); return
+    if uid in (p["bride"], p["groom"]):
+        await q.answer("خودت عروس یا دامادی 😄 بذار مهمونا زحمت بکشن.", show_alert=True); return
+    if act == "c":
+        if uid in p["cheers"]:
+            await q.answer("تبریکت قبلاً ثبت شده 🎉"); return
+        p["cheers"].add(uid)
+        await q.answer("تبریکت ثبت شد 🎉")
+    else:
+        if amount not in WEDDING_GIFTS:
+            await q.answer(); return
+        if uid in p["givers"]:
+            await q.answer("تو قبلاً کادوت رو دادی 🎁", show_alert=True); return
+        p["givers"][uid] = amount   # قبل از await رزرو میشه تا دو بار زدن، دو بار پول کم نکنه
+        p["names"][uid] = q.from_user.full_name
+        ok = False
+        try:
+            await upsert_user(uid, q.from_user.full_name)
+            async with pool.acquire() as c:
+                async with c.transaction():
+                    await c.fetch("SELECT 1 FROM users WHERE user_id=ANY($1::bigint[]) ORDER BY user_id FOR UPDATE",
+                                  [uid, p["bride"], p["groom"]])
+                    ok = await c.fetchval("UPDATE users SET balance=balance-$1::bigint WHERE user_id=$2 AND balance>=$1::bigint RETURNING 1", amount, uid)
+                    if ok:
+                        await c.execute("UPDATE users SET balance=balance+$1::bigint WHERE user_id=$2", amount // 2, p["bride"])
+                        await c.execute("UPDATE users SET balance=balance+$1::bigint WHERE user_id=$2", amount - amount // 2, p["groom"])
+        except Exception:
+            p["givers"].pop(uid, None)
+            log.exception("wedding gift failed")
+            await q.answer("خطا، دوباره امتحان کن.", show_alert=True); return
+        if not ok:
+            p["givers"].pop(uid, None)
+            await q.answer("دارایی‌ت کافی نیست!", show_alert=True); return
+        await q.answer("کادوت رسید 🎁")
+    try:
+        await edit_html(q, _wedding_text(p), reply_markup=_wedding_kb(p["bride"]))
+    except Exception:
+        log.warning("wedding edit failed", exc_info=True)
+
 
 def _is_support(uid: int) -> bool:
     return uid in ADMIN_IDS or uid in STAFF
@@ -40176,6 +40276,7 @@ def main():
     app.add_handler(CallbackQueryHandler(home_cb, pattern=r"^hm:"))
     app.add_handler(CallbackQueryHandler(bank_cb, pattern=r"^bk:(dep|wd):\d+$"))
     app.add_handler(CallbackQueryHandler(marriage_cb, pattern=r"^mar:(yes|no):\d+:\d+$"))
+    app.add_handler(CallbackQueryHandler(wedding_cb, pattern=r"^wd:[cg]:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(adopt_cb, pattern=r"^adp:(yes|no):\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(family_leave_cb, pattern=r"^fam:leave:\d+:[ynq]$"))
     app.add_handler(CallbackQueryHandler(family_divorce_cb, pattern=r"^fam:div:\d+:[qyn]$"))
