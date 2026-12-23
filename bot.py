@@ -22775,8 +22775,6 @@ async def on_private_other(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
     if await admin_input(update, context):
         return
-    if await gift_receipt(update, context):
-        return
     if await buy_receipt(update, context):
         return
     g = context.user_data.get("await_jobs")
@@ -28026,7 +28024,7 @@ async def sports_custom_text(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return False
     game, size = ch
     if amt < CASINO_MIN_BET or amt > CASINO_MAX_BET:
-        await msg.reply_text(BP(f"مبلغ معتبر نیست؛ حداقل {min_custom:,} و حداکثر {CASINO_MAX_BET:,} تومنه. دوباره بفرست."), parse_mode="HTML")
+        await msg.reply_text(BP(f"مبلغ معتبر نیست؛ حداقل {CASINO_MIN_BET:,} و حداکثر {CASINO_MAX_BET:,} تومنه. دوباره بفرست."), parse_mode="HTML")
         return True
     context.user_data.pop("sports_custom", None)
     tx, kb = _sg_confirm(user.id, game, size, amt)
@@ -44131,6 +44129,142 @@ async def faal_auto_loop(app):
         await asyncio.sleep(120)
 
 
+# ───────── /تقویم : اعتبار سرور (فقط پشتیبانی) ─────────
+SERVER_CAL_RE = r"^/تقویم(?:@\w+)?(?:\s|$)"
+
+
+def _g2j(gy: int, gm: int, gd: int) -> tuple[int, int, int]:
+    """میلادی → شمسی."""
+    g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    gy2 = gy + 1 if gm > 2 else gy
+    days = 355666 + 365 * gy + (gy2 + 3) // 4 - (gy2 + 99) // 100 + (gy2 + 399) // 400 + gd + g_d_m[gm - 1]
+    jy = -1595 + 33 * (days // 12053)
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        return jy, 1 + days // 31, 1 + days % 31
+    return jy, 7 + (days - 186) // 30, 1 + (days - 186) % 30
+
+
+def _j2g(jy: int, jm: int, jd: int):
+    """شمسی → میلادی؛ تاریخ ناموجود ValueError میده."""
+    import datetime as _dt
+    d = _dt.date(jy + 621, 3, 1)
+    while d.year <= jy + 622:
+        if _g2j(d.year, d.month, d.day) == (jy, jm, jd):
+            return d
+        d += _dt.timedelta(days=1)
+    raise ValueError("bad jalali date")
+
+
+def _cal_date(d) -> str:
+    y, m, day = _g2j(d.year, d.month, d.day)
+    return _fa_num(f"{y}/{m:02d}/{day:02d}")
+
+
+async def railway_trial_info() -> tuple[int, float] | None:
+    """(روزهای مونده‌ی Trial، اعتبار دلاری) از API خود Railway. None یعنی تنظیم نشده؛ خطا رو بالا میده."""
+    token = os.environ.get("SERVER_API_TOKEN", "").strip()
+    workspace = os.environ.get("SERVER_WORKSPACE_ID", "").strip()
+    if not token:
+        return None
+    import httpx
+    fields = "customer { trialDaysRemaining remainingUsageCreditBalance }"
+    if workspace:
+        query, variables = "query($id: String!) { workspace(workspaceId: $id) { " + fields + " } }", {"id": workspace}
+    else:   # بدون آیدی: اولین Workspace اکانت (فقط با توکن اکانت)
+        query, variables = "query { me { workspaces { " + fields + " } } }", {}
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post("https://backboard.railway.com/graphql/v2",
+                              headers={"Authorization": f"Bearer {token}"},
+                              json={"query": query, "variables": variables})
+    data = r.json()
+    if data.get("errors"):
+        raise RuntimeError(str(data["errors"][0].get("message"))[:200])
+    d = data["data"]
+    c = (d["workspace"] if workspace else d["me"]["workspaces"][0])["customer"]
+    return int(c["trialDaysRemaining"]), float(c["remainingUsageCreditBalance"])
+
+
+def server_calendar_text(start_iso: str, days: int, today) -> str:
+    import datetime as _dt
+    start = _dt.date.fromisoformat(start_iso)
+    end = start + _dt.timedelta(days=days)
+    passed = max(0, min(days, (today - start).days))
+    left = max(0, (end - today).days)
+    if today >= end:
+        state = "🔴 اعتبار سرور تموم شده"
+    elif today < start:
+        state = "⚪️ هنوز فعال نشده"
+    elif left <= 5:
+        state = "🟠 رو به اتمام؛ زودتر تمدید کن"
+    else:
+        state = "🟢 فعال"
+    return ("🗓 <b>تقویم سرور</b>\n\n"
+            f"💳 اعتبار سرور: <b>{_fa_num(days)} روز</b>\n"
+            f"⏳ روزهای مونده: <b>{_fa_num(left)} روز</b>\n"
+            f"✅ روزهای رفته: <b>{_fa_num(passed)} روز</b>\n"
+            f"🚀 فعال‌سازی: <b>{_cal_date(start)}</b>\n"
+            f"🏁 پایان: <b>{_cal_date(end)}</b>\n\n{state}")
+
+
+async def server_calendar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/تقویم → نمایش (همه‌ی پشتیبان‌ها). /تقویم 30 یا /تقویم 1405/10/01 30 → ثبت (فقط صاحب‌ها)."""
+    import datetime as _dt
+    msg, uid = update.effective_message, update.effective_user.id
+    if uid not in OWNER_IDS and uid not in ADMIN_IDS and uid not in STAFF:
+        return
+    args = (msg.text or "").translate(_DIG).split()[1:]
+    today = _tehran_now().date()
+    help_txt = ("برای ثبت یا تمدید:\n<code>/تقویم 30</code> (از امروز، ۳۰ روز)\n"
+                "<code>/تقویم 1405/10/01 30</code> (از تاریخ دلخواه)")
+    if args:
+        if uid not in OWNER_IDS and uid not in ADMIN_IDS:
+            await msg.reply_text("فقط صاحب ربات می‌تونه تقویم سرور رو تغییر بده.")
+            return
+        try:
+            if len(args) > 2:
+                raise ValueError
+            days = int(args[-1])
+            if not 1 <= days <= 3650:
+                raise ValueError
+            start = today
+            if len(args) == 2:
+                y, m, d = (int(x) for x in re.split(r"[/-]", args[0]))
+                start = _j2g(y, m, d) if 1300 <= y < 1700 else _dt.date(y, m, d)
+                if not 2000 <= start.year <= 2100:
+                    raise ValueError
+        except ValueError:
+            await msg.reply_text("❌ فرمت درست نیست.\n\n" + help_txt, parse_mode="HTML")
+            return
+        await pool.execute("INSERT INTO bot_settings (key, value) VALUES ('server_calendar', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                           json.dumps({"start": start.isoformat(), "days": days}))
+    else:
+        try:
+            info = await railway_trial_info()
+        except Exception as e:
+            log.warning("railway api failed", exc_info=True)
+            info = None
+            await msg.reply_text(f"⚠️ خوندن از Railway ناموفق بود: {str(e)[:200]}")
+        if info and info[0] > 0:
+            left, credit = info
+            total = max(30, left)   # Trial سی‌روزه‌ست
+            start = today - _dt.timedelta(days=total - left)
+            text = server_calendar_text(start.isoformat(), total, today)
+            await msg.reply_text(text + f"\n💵 اعتبار مصرف: <b>${credit:.2f}</b>\n<i>خونده‌شده از Railway</i>", parse_mode="HTML")
+            return
+    raw = await pool.fetchval("SELECT value FROM bot_settings WHERE key = 'server_calendar'")
+    if not raw:
+        await msg.reply_text("🗓 هنوز تاریخ سرور ثبت نشده.\n\n" + help_txt, parse_mode="HTML")
+        return
+    cal = json.loads(raw)
+    await msg.reply_text(server_calendar_text(cal["start"], int(cal["days"]), today), parse_mode="HTML")
+
+
 def main():
     if os.environ.get("STANDBY") == "1":   # ربات جدید قبل از انتقال: فقط جدول‌ها ساخته میشن، پولینگ شروع نمیشه
         async def _standby():
@@ -44156,6 +44290,8 @@ def main():
         log.warning("concurrent_updates not supported", exc_info=True)
     app = _builder.build()
     app.add_handler(TypeHandler(Update, gate), group=-1)
+    # دستور فارسی با CommandHandler ثبت نمیشه؛ باید قبل از هندلرهای متن باشه
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(SERVER_CAL_RE), server_calendar_cmd))
     app.add_handler(CallbackQueryHandler(self_panel_cb, pattern=r"^sp:(home|bank|robbery|cars|powers|hand|casino|settings|gender|guide|guide2|transfer|special|lang|lang_en|lang_ru|lang_fa):\d+$"))
     app.add_handler(CallbackQueryHandler(special_cb, pattern=r"^spc:[vbyt]:\d+:[a-z_]+$"))
     app.add_handler(CallbackQueryHandler(hand_upgrade_cb, pattern=r"^sp:upgrade:\d+:\d+$"))
