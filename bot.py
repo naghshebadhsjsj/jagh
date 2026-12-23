@@ -4227,9 +4227,9 @@ function MyselfScreen(){
   const col=prev==null?c.color:prev;
   const img=h('img',{class:'car-photo',alt:c.name});
   blob('mycar-'+c.idx+'-'+col,'/api/myself/car-photo?idx='+c.idx+'&color='+col).then(u=>{if(u)img.src=u});
-  const L=c.no_color?{engine:['🦌 گوزن‌ها',''],body:['🎁 کیسه‌ی هدیه',''],tires:['❄️ تیغه‌های برفی',''],glass_rims:['🔔 زنگوله و فانوس','']}:{engine:['موتور',E.engine],body:['بدنه',E.body],tires:['لاستیک‌ها',E.tires],glass_rims:['شیشه و رینگ',E.glass]};
+  const L=c.no_color?{engine:['گوزن‌ها','5373001063639048601'],body:['کیسه‌ی هدیه','5314482005382027648'],tires:['تیغه‌های برفی','5404838161555661329'],glass_rims:['زنگوله و فانوس','5460874140305079340']}:{engine:['موتور',E.engine],body:['بدنه',E.body],tires:['لاستیک‌ها',E.tires],glass_rims:['شیشه و رینگ',E.glass]};
   const parts=Object.keys(c.parts||{}).map(k=>{const lv=c.parts[k],cost=(c.costs||{})[k],m=L[k]||[k,E.engine];
-   return h('div',{class:'car-part'},h('span',{class:'cpn'},m[1]?ceI(m[1],20):null,m[0]),h('b',{},lv+'/'+data.car_max),cost?pb(num(cost)+' ارتقا',()=>upgrade(c.idx,k),'green sm'):h('span',{class:'cpmax'},ceI(E.trophy,22)))});
+   return h('div',{class:'car-part'},h('span',{class:'cpn'},ceI(m[1],20),m[0]),h('b',{},lv+'/'+data.car_max),cost?pb(num(cost)+' ارتقا',()=>upgrade(c.idx,k),'green sm'):h('span',{class:'cpmax'},ceI(E.trophy,22)))});
   const cols=data.car_colors||[];
   const sw=cols.map((cc,i)=>h('button',{class:'swatch'+(i===col?' on':''),style:'background:rgb('+cc.rgb.join(',')+')',title:cc.name,onclick:()=>cars(i)},i===c.color?ceI(E.trophy,16):null));
   const confirmBox=(prev!=null&&prev!==c.color)?h('div',{},h('div',{class:'gdesc'},'پیش‌نمایش رنگ «'+cols[prev].name+'» • هزینه: '+num(data.car_color_price)+' تومان'),pb('تایید و پرداخت',()=>buyColor(c.idx,prev),'green',E.money),pb('انصراف',()=>cars(),'dark',E.back)):null;
@@ -30168,6 +30168,10 @@ CARS = [
 SLEIGH_IDX = len(CARS)                 # = 5 (ماشین‌های عادی ۰ تا ۴)
 CARS.append(("سورتمه", "Sleigh", "🛷", 0, 1_000_000))
 SLEIGH_VAULT_CAP = 100_000_000         # سقف صندوق مخصوص سورتمه
+SLEIGH_EID = "5917931533309579082"     # ایموجی پرمیوم سورتمه
+SANTA_EID = "5917879512665690856"      # ایموجی پرمیوم هدیه‌رسونی بابانوئل
+SLEIGH_CE = f'<tg-emoji emoji-id="{SLEIGH_EID}">🛷</tg-emoji>'
+SANTA_CE = f'<tg-emoji emoji-id="{SANTA_EID}">🎅</tg-emoji>'
 SLEIGH_MAX_HOURLY = 10_000_000         # درآمد ساعتی وقتی همه‌ی قطعه‌ها سطح آخرن
 SLEIGH_UPGRADE_BASE = 1_000_000_000    # مبنای هزینه‌ی ارتقا (هزینه‌ی هر سطح = ۸٪ این × شماره‌ی سطح)
 # ترتیب: سفید (پیش‌فرض)، مشکی، قرمز، آبی، صورتی
@@ -30191,6 +30195,18 @@ SLEIGH_PARTS = {
     "tires": ("تیغه‌های برفی", "❄️", "up_tires"),
     "glass_rims": ("زنگوله و فانوس", "🔔", "up_glass_rims"),
 }
+
+
+SLEIGH_PART_EIDS = {                      # ایموجی پرمیوم هر قطعه‌ی سورتمه
+    "engine": "5373001063639048601",      # گوزن‌ها
+    "body": "5314482005382027648",        # کیسه‌ی هدیه
+    "tires": "5404838161555661329",       # تیغه‌های برفی
+    "glass_rims": "5460874140305079340",  # زنگوله و فانوس
+}
+
+
+def _sleigh_part_ce(key: str) -> str:
+    return f'<tg-emoji emoji-id="{SLEIGH_PART_EIDS[key]}">{SLEIGH_PARTS[key][1]}</tg-emoji>'
 
 
 def car_parts(idx: int) -> dict:
@@ -34186,7 +34202,7 @@ async def _sleigh_help(q, context, owner: int, stamp: int):
         if count < SLEIGH_HELPERS:
             await q.edit_message_reply_markup(reply_markup=_sleigh_help_kb(owner, stamp, count))
         else:
-            await q.edit_message_text(B("🦌 <b>سورتمه نجات پیدا کرد!</b>\n\nگوزن‌ها با کمک دوستان دوباره راه افتادن 🎅"), parse_mode="HTML")
+            await q.edit_message_text(B(f"{SLEIGH_CE} <b>سورتمه نجات پیدا کرد!</b>\n\nگوزن‌ها با کمک دوستان دوباره راه افتادن {SANTA_CE}"), parse_mode="HTML")
     except Exception:
         log.warning("sleigh help message update failed", exc_info=True)
 
@@ -34202,7 +34218,7 @@ def _farsh_btn(uid: int, idx: int, row):
         return btn(f"{'🦌 نجات سورتمه' if idx == SLEIGH_IDX else '🚔 وثیقه‌ی ماشین'} · {fmt_short(due)}", "danger", callback_data=f"car:bail:{uid}:{idx}:0")
     if until > now:
         return btn(f"⏳ {'هدیه‌رسونی' if idx == SLEIGH_IDX else 'شهر فرش'} · {_duration_fa(until - now)}", None, callback_data=f"car:trip:{uid}:{idx}:0")
-    return btn(f"{'🎅 هدیه‌رسونی بابانوئل' if idx == SLEIGH_IDX else '🏙 رفتن به شهر فرش'} · {fmt_short(FARSH_REWARDS[idx])}", "primary", callback_data=f"car:trip:{uid}:{idx}:0")
+    return btn(f"{'هدیه‌رسونی بابانوئل' if idx == SLEIGH_IDX else '🏙 رفتن به شهر فرش'} · {fmt_short(FARSH_REWARDS[idx])}", "primary", icon=SANTA_EID if idx == SLEIGH_IDX else None, callback_data=f"car:trip:{uid}:{idx}:0")
 
 
 def _car_keyboard(uid: int, idx: int, row, balance: int):
@@ -34223,10 +34239,10 @@ def garage_main(uid: int, balance: int, owned: dict):
         if i in owned:
             r = owned[i]
             lines.append(f"✅ {emo} {name} | درآمد ساعتی: {fmt_toman(car_profit(i, r))}")
-            rows.append([btn(f"🚘 {name} • ماشین من", "success", callback_data=f"car:view:{uid}:{i}:{r['color']}")])
+            rows.append([btn(f"{name} • سورتمه‌ی من" if i == SLEIGH_IDX else f"🚘 {name} • ماشین من", "success", icon=SLEIGH_EID if i == SLEIGH_IDX else None, callback_data=f"car:view:{uid}:{i}:{r['color']}")])
         elif i == SLEIGH_IDX:
             lines.append(f"🎁 {emo} {name} | قیمت: رایگان")
-            rows.append([btn(f"🎁 دریافت رایگان {name}", "success", callback_data=f"car:view:{uid}:{i}:0")])
+            rows.append([btn(f"دریافت رایگان {name}", "success", icon=SLEIGH_EID, callback_data=f"car:view:{uid}:{i}:0")])
         elif i == next_idx:
             lines.append(f"🔓 {emo} {name} | قیمت: {fmt_toman(price)}")
             rows.append([btn(f"🛒 خرید {name} • {fmt_toman(price)}", "primary", callback_data=f"car:view:{uid}:{i}:0")])
@@ -34290,7 +34306,7 @@ async def send_garage_list(bot, chat_id: int, uid: int, reply_to: int | None = N
     if owned:   # فقط جدول؛ بدون دکمه‌ی «ماشین من» و بقیه (خرید ماشین بعدی از پنل ماشین)
         kb = None
         if SLEIGH_IDX not in owned:
-            kb = InlineKeyboardMarkup([[btn("🛷 دریافت رایگان سورتمه", "success", callback_data=f"car:view:{uid}:{SLEIGH_IDX}:0")]])
+            kb = InlineKeyboardMarkup([[btn("دریافت رایگان سورتمه", "success", icon=SLEIGH_EID, callback_data=f"car:view:{uid}:{SLEIGH_IDX}:0")]])
     rp = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True) if reply_to else None
     rich_ok = False
     try:
@@ -34314,7 +34330,7 @@ def garage_car(uid: int, idx: int, color: int, owned_row, balance: int):
     if owned_row:
         profit = car_profit(idx, owned_row)
         vault = int(owned_row["pending_profit"] or 0)
-        head = B(("🔑 " if idx == SLEIGH_IDX else "🔑 ماشین شما: ") + f"{emo} {html.escape(name)}" + ("" if idx == SLEIGH_IDX else f"\n🎨 رنگ فعلی: {cname}"))
+        head = B(("🔑 " if idx == SLEIGH_IDX else "🔑 ماشین شما: ") + f"{SLEIGH_CE if idx == SLEIGH_IDX else emo} {html.escape(name)}" + ("" if idx == SLEIGH_IDX else f"\n🎨 رنگ فعلی: {cname}"))
         income = mono_table(("💵 درآمد", "مقدار (تومن)"), [
             ("پایه", fmt_short(base)),
             ("پاداش قطعات", "+" + fmt_short(profit - base)),
@@ -34328,14 +34344,14 @@ def garage_car(uid: int, idx: int, color: int, owned_row, balance: int):
         text = f"{head}\n{income}\n{parts}\n" + B(f"👛 کیف پول: {balance:,} تومن")
         kb = _car_keyboard(uid, idx, owned_row, balance)
     else:
-        head = B(f"🚗 {html.escape(name)}")
+        head = B(f"{SLEIGH_CE if idx == SLEIGH_IDX else '🚗'} {html.escape(name)}")
         tbl = mono_table(("مشخصات", "مقدار"), [
             ("قیمت خرید", "رایگان" if idx == SLEIGH_IDX else fmt_short(price)),
             ("درآمد پایه ساعتی", fmt_short(base)),
             ("سقف صندوق", fmt_short(SLEIGH_VAULT_CAP)) if idx == SLEIGH_IDX else ("رنگ اولیه", cname),
         ])
         text = f"{head}\n{tbl}\n" + B(f"👛 موجودی شما: {balance:,} تومن")
-        kb = InlineKeyboardMarkup([[btn("🎁 دریافت رایگان" if idx == SLEIGH_IDX else f"🛒 بخرش به {fmt_toman(price)}", "success", callback_data=f"car:buy:{uid}:{idx}:0")], [btn("🔙 برگشت به گاراژ", callback_data=f"car:garage:{uid}:{idx}:0")]])
+        kb = InlineKeyboardMarkup([[btn("دریافت رایگان" if idx == SLEIGH_IDX else f"🛒 بخرش به {fmt_toman(price)}", "success", icon=SLEIGH_EID if idx == SLEIGH_IDX else None, callback_data=f"car:buy:{uid}:{idx}:0")], [btn("🔙 برگشت به گاراژ", callback_data=f"car:garage:{uid}:{idx}:0")]])
     return text, kb
 
 
@@ -34404,9 +34420,13 @@ def car_panel_rich_html(idx: int, owned: dict, balance: int) -> str:
     cname = CAR_COLORS[int(owned[idx]["color"])][0]
     ctxt = "" if idx == SLEIGH_IDX else f" · 🎨 {html.escape(cname)}"
     title = "سورتمه‌ی شما" if idx == SLEIGH_IDX else "ماشین شما"
-    out = [f"<p>🔑 {title}: {emo} {html.escape(name)}{ctxt}</p><table>"]
+    out = [f"<p>🔑 {title}: {SLEIGH_CE if idx == SLEIGH_IDX else emo} {html.escape(name)}{ctxt}</p><table>"]
     for k, v in car_panel_rows(idx, owned, balance):
-        out.append(f"<tr><td>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>")
+        cell = html.escape(k)
+        if idx == SLEIGH_IDX:
+            cell = next((f"{_sleigh_part_ce(pk)} {html.escape(label)}" for pk, (label, icon, _c) in SLEIGH_PARTS.items()
+                         if k == f"{icon} {label}"), cell)
+        out.append(f"<tr><td>{cell}</td><td>{html.escape(v)}</td></tr>")
     out.append("</table>")
     return "".join(out)
 
@@ -34465,9 +34485,9 @@ def car_panel_pre(idx: int, owned: dict, balance: int) -> str:
         f"کیف پول {_cpe('wallet')}: {balance:,} تومن",
     ]
     if idx == SLEIGH_IDX:
-        lines[0] = "🛷 سورتمه‌ی بابانوئل"
+        lines[0] = f"{SLEIGH_CE} سورتمه‌ی بابانوئل"
         lines[2] += f" از {SLEIGH_VAULT_CAP:,}"
-        lines[3:7] = [f"{label} {icon}: {lvl(col)}" for label, icon, col in SLEIGH_PARTS.values()]
+        lines[3:7] = [f"{label} {_sleigh_part_ce(k)}: {lvl(col)}" for k, (label, _icon, col) in SLEIGH_PARTS.items()]
     return B(f"\n{CP_SEP}\n".join(lines))
 
 
@@ -34484,8 +34504,8 @@ def _panel_keyboard(uid: int, idx: int, owned: dict):
         n = CARS[nxt]
         rows.append([btn(f"⬆️ ماشین بعدی: {n[2]} {n[0]} · {fmt_short(n[3])}", "primary", callback_data=f"car:view:{uid}:{nxt}:0")])
     if idx != SLEIGH_IDX:
-        label = "🛷 سورتمه‌ی من" if SLEIGH_IDX in owned else "🛷 دریافت رایگان سورتمه"
-        rows.append([btn(label, "primary", callback_data=f"car:view:{uid}:{SLEIGH_IDX}:0")])
+        label = "سورتمه‌ی من" if SLEIGH_IDX in owned else "دریافت رایگان سورتمه"
+        rows.append([btn(label, "primary", icon=SLEIGH_EID, callback_data=f"car:view:{uid}:{SLEIGH_IDX}:0")])
     else:
         best = max((i for i in owned if i != SLEIGH_IDX), default=None)
         if best is not None:
@@ -34643,7 +34663,7 @@ async def _show_upgrade_menu(q, uid: int, idx: int):
         if lv >= CAR_MAX_LEVEL:
             rows.append([btn(f"{label} • آخرین سطح {lv}/{CAR_MAX_LEVEL}", "success", icon=MAX_LEVEL_EID, callback_data=f"car:upgrade:{uid}:{idx}:{key}")])
         else:
-            rows.append([btn(f"{icon} ارتقای {label} • سطح {lv}/{CAR_MAX_LEVEL} • {fmt_toman(cost)}", "primary", callback_data=f"car:upgrade:{uid}:{idx}:{key}")])
+            rows.append([btn(f"{'' if idx == SLEIGH_IDX else icon + ' '}ارتقای {label} • سطح {lv}/{CAR_MAX_LEVEL} • {fmt_toman(cost)}", "primary", icon=SLEIGH_PART_EIDS[key] if idx == SLEIGH_IDX else None, callback_data=f"car:upgrade:{uid}:{idx}:{key}")])
     rows.append([btn("🔙 برگشت", callback_data=f"car:refresh:{uid}:{idx}:0")])
     cap = B(f"⬆️ ارتقای {'' if idx == SLEIGH_IDX else 'ماشین '}{html.escape(CARS[idx][0])}\nهر قطعه جداگانه تا سطح {CAR_MAX_LEVEL} ارتقا می‌یابد.") + "\n" + mono_table(("🧰 قطعه", "سطح", "هزینه بعدی"), trs)
     await _edit_cap(q, cap, InlineKeyboardMarkup(rows))
@@ -34719,7 +34739,7 @@ async def car_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                             alert = f"{'هزینه‌ی نجات' if idx == SLEIGH_IDX else 'وثیقه'} {due:,} تومنه؛ موجودیت کافی نیست."
                         else:
                             await c.execute("UPDATE cars SET bail_due=0 WHERE user_id=$1 AND car_idx=$2", uid, idx)
-                            result = f"🦌 <b>سورتمه نجات پیدا کرد!</b>\n\n<blockquote>با <b>{due:,} تومان</b> گوزن‌ها دوباره راه افتادن.</blockquote>" if idx == SLEIGH_IDX else f"🔓 <b>ماشین آزاد شد!</b>\n\n<blockquote>{car_name} با پرداخت وثیقه‌ی <b>{due:,} تومان</b> از پارکینگ پلیس بیرون اومد.</blockquote>"
+                            result = f"{SLEIGH_CE} <b>سورتمه نجات پیدا کرد!</b>\n\n<blockquote>با <b>{due:,} تومان</b> گوزن‌ها دوباره راه افتادن.</blockquote>" if idx == SLEIGH_IDX else f"🔓 <b>ماشین آزاد شد!</b>\n\n<blockquote>{car_name} با پرداخت وثیقه‌ی <b>{due:,} تومان</b> از پارکینگ پلیس بیرون اومد.</blockquote>"
                 elif due > 0:
                     alert = f"سورتمه گیر کرده! اول {due:,} تومن برای نجاتش بده." if idx == SLEIGH_IDX else f"ماشینت توقیفه! اول وثیقه‌ی {due:,} تومنی رو بده."
                 elif float(r["trip_until"] or 0) > now:
@@ -34730,13 +34750,13 @@ async def car_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if idx == SLEIGH_IDX:
                         help_kb = _sleigh_help_kb(uid, int(now + FARSH_COOLDOWN), 0)
                     txt = random.choice(SANTA_FAIL_TEXTS if idx == SLEIGH_IDX else FARSH_CAUGHT_TEXTS).format(car=car_name, cop=html.escape(FARSH_COP))
-                    result = f"❄️ <b>سورتمه گیر کرد!</b>\n\n<blockquote>{txt}</blockquote>\n\n🛠 هزینه‌ی نجات: <b>{bail:,} تومان</b>\nدکمه‌ی «نجات سورتمه» تو پنل سورتمه رو بزن." if idx == SLEIGH_IDX else f"🚨 <b>گیر افتادی!</b>\n\n<blockquote>{txt}</blockquote>\n\n💸 وثیقه‌ی آزادی: <b>{bail:,} تومان</b>\nدکمه‌ی «وثیقه‌ی ماشین» تو پنل ماشین رو بزن."
+                    result = f"{SLEIGH_CE} <b>سورتمه گیر کرد!</b>\n\n<blockquote>{txt}</blockquote>\n\n🛠 هزینه‌ی نجات: <b>{bail:,} تومان</b>\nدکمه‌ی «نجات سورتمه» تو پنل سورتمه رو بزن." if idx == SLEIGH_IDX else f"🚨 <b>گیر افتادی!</b>\n\n<blockquote>{txt}</blockquote>\n\n💸 وثیقه‌ی آزادی: <b>{bail:,} تومان</b>\nدکمه‌ی «وثیقه‌ی ماشین» تو پنل ماشین رو بزن."
                 else:
                     reward = FARSH_REWARDS[idx]
                     await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", reward, uid)
                     await c.execute("UPDATE cars SET trip_until=$3 WHERE user_id=$1 AND car_idx=$2", uid, idx, now + FARSH_COOLDOWN)
                     txt = random.choice(SANTA_WIN_TEXTS if idx == SLEIGH_IDX else FARSH_WIN_TEXTS).format(car=car_name)
-                    result = f"🎅 <b>هدیه‌ها رسیدن!</b>\n\n<blockquote>{txt}</blockquote>\n\n💰 انعام: <b>+{reward:,} تومان</b>\n⏳ هدیه‌رسونی بعدی: <b>{_duration_fa(FARSH_COOLDOWN)}</b> دیگه" if idx == SLEIGH_IDX else f"🏙 <b>سفر به شهر فرش موفق بود!</b>\n\n<blockquote>{txt}</blockquote>\n\n💰 جایزه: <b>+{reward:,} تومان</b>\n⏳ سفر بعدی: <b>{_duration_fa(FARSH_COOLDOWN)}</b> دیگه"
+                    result = f"{SANTA_CE} <b>هدیه‌ها رسیدن!</b>\n\n<blockquote>{txt}</blockquote>\n\n💰 انعام: <b>+{reward:,} تومان</b>\n⏳ هدیه‌رسونی بعدی: <b>{_duration_fa(FARSH_COOLDOWN)}</b> دیگه" if idx == SLEIGH_IDX else f"🏙 <b>سفر به شهر فرش موفق بود!</b>\n\n<blockquote>{txt}</blockquote>\n\n💰 جایزه: <b>+{reward:,} تومان</b>\n⏳ سفر بعدی: <b>{_duration_fa(FARSH_COOLDOWN)}</b> دیگه"
         if alert:
             await q.answer(alert[:190], show_alert=True); return
         await q.answer()
