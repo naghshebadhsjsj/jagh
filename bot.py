@@ -22782,6 +22782,9 @@ async def on_private_other(update: Update, context: ContextTypes.DEFAULT_TYPE):
     g = context.user_data.get("await_jobs")
     if msg and g and has_perm(update.effective_user.id, "jobs"):
         await save_custom_jobs(update, context, g)
+        return
+    if msg and msg.photo:   # مثلاً بعد از ری‌استارت ربات، انتخاب بسته از حافظه پاک شده
+        await msg.reply_text("اگه این رسید خریده، ثبت نشده. دستور /buy رو بزن، همون بسته رو انتخاب کن و عکس رو دوباره بفرست.")
 
 
 def _w(t: str) -> int:
@@ -40715,6 +40718,12 @@ async def buy_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
             sent.append((aid, m.message_id))
         except Exception:
             log.warning("purchase notify failed for %s", aid, exc_info=True)
+    if not sent:   # به هیچ‌کس نرسیده؛ سفارش ثبت نمی‌مونه و کاربر می‌تونه دوباره رسید رو بفرسته
+        log.error("purchase receipt reached nobody: check ADMIN_IDS / 'pay' permission / support pressed /start")
+        await pool.execute("DELETE FROM purchases WHERE id = $1 AND status = 'pending'", oid)
+        context.user_data["buy_wait"] = i
+        await msg.reply_text("❌ رسیدت به پشتیبانی نرسید و ثبت نشد. عکسش رو نگه دار، به پشتیبانی خبر بده و کمی بعد دوباره بفرست.")
+        return True
     PURCHASE_MSGS[oid] = sent
     if len(PURCHASE_MSGS) > 500:
         PURCHASE_MSGS.pop(next(iter(PURCHASE_MSGS)), None)
