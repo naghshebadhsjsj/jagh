@@ -40712,7 +40712,7 @@ async def buy_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         btn("❌ رد", "danger", callback_data=f"bp:no:{oid}"),
     ]])
     sent = []
-    for aid in [a for a in (set(OWNER_IDS) | set(STAFF)) if has_perm(a, "pay")]:
+    for aid in [a for a in (set(OWNER_IDS) | set(STAFF) | set(ADMIN_IDS)) if has_perm(a, "pay") or a in ADMIN_IDS]:   # همون گیرنده‌های مینی‌اپ
         try:
             m = await context.bot.send_photo(aid, file_id, caption=caption, parse_mode="HTML", reply_markup=kb)
             sent.append((aid, m.message_id))
