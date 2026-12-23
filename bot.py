@@ -4227,9 +4227,9 @@ function MyselfScreen(){
   const col=prev==null?c.color:prev;
   const img=h('img',{class:'car-photo',alt:c.name});
   blob('mycar-'+c.idx+'-'+col,'/api/myself/car-photo?idx='+c.idx+'&color='+col).then(u=>{if(u)img.src=u});
-  const L={engine:['موتور',E.engine],body:['بدنه',E.body],tires:['لاستیک‌ها',E.tires],glass_rims:['شیشه و رینگ',E.glass]};
+  const L=c.no_color?{engine:['🦌 گوزن‌ها',''],body:['🎁 کیسه‌ی هدیه',''],tires:['❄️ تیغه‌های برفی',''],glass_rims:['🔔 زنگوله و فانوس','']}:{engine:['موتور',E.engine],body:['بدنه',E.body],tires:['لاستیک‌ها',E.tires],glass_rims:['شیشه و رینگ',E.glass]};
   const parts=Object.keys(c.parts||{}).map(k=>{const lv=c.parts[k],cost=(c.costs||{})[k],m=L[k]||[k,E.engine];
-   return h('div',{class:'car-part'},h('span',{class:'cpn'},ceI(m[1],20),m[0]),h('b',{},lv+'/'+data.car_max),cost?pb(num(cost)+' ارتقا',()=>upgrade(c.idx,k),'green sm'):h('span',{class:'cpmax'},ceI(E.trophy,22)))});
+   return h('div',{class:'car-part'},h('span',{class:'cpn'},m[1]?ceI(m[1],20):null,m[0]),h('b',{},lv+'/'+data.car_max),cost?pb(num(cost)+' ارتقا',()=>upgrade(c.idx,k),'green sm'):h('span',{class:'cpmax'},ceI(E.trophy,22)))});
   const cols=data.car_colors||[];
   const sw=cols.map((cc,i)=>h('button',{class:'swatch'+(i===col?' on':''),style:'background:rgb('+cc.rgb.join(',')+')',title:cc.name,onclick:()=>cars(i)},i===c.color?ceI(E.trophy,16):null));
   const confirmBox=(prev!=null&&prev!==c.color)?h('div',{},h('div',{class:'gdesc'},'پیش‌نمایش رنگ «'+cols[prev].name+'» • هزینه: '+num(data.car_color_price)+' تومان'),pb('تایید و پرداخت',()=>buyColor(c.idx,prev),'green',E.money),pb('انصراف',()=>cars(),'dark',E.back)):null;
@@ -6574,7 +6574,7 @@ async def _p_myself_car_collect(b, user):
 async def _p_myself_car_upgrade(b, user):
     uid=int(user["id"]); idx=_int(b.get("idx"),None,0,len(CARS)-1); part=str(b.get("part") or "")
     if idx is None or part not in CAR_PARTS: raise _ApiError("قطعه یا ماشین نامعتبره")
-    _label,_ico,col=CAR_PARTS[part]
+    _label,_ico,col=car_parts(idx)[part]
     async with pool.acquire() as c:
         async with c.transaction():
             car=await c.fetchrow(f"SELECT {col} FROM cars WHERE user_id=$1 AND car_idx=$2 FOR UPDATE",uid,idx)
@@ -8219,7 +8219,7 @@ def _guide_sections() -> list:
         _gq("👛 دارایی", "<code>دارایی</code>\nپول جیب، بانک و مجموع دارایی‌ت."),
         _gq("💼 شغل و شیفت", "<code>شغل</code> جدول شغل‌ها (مدرک و هزینه‌ی هر کدوم) + دکمه‌ی انتخاب شغل فعال و خرید شغل بعدی\n<code>کار</code> شیفت کاری (هر ۱۲ دقیقه و ۳۰ ثانیه یه بار) و گرفتن حقوق."),
         _gq("🎖 کاراکتر", "<code>کاراکتر</code>\nکاراکتر و سطحت رو می‌بینی؛ سطح (۱ تا ۱۰) از واحد درسی و مدرکت میاد: با «تحصیل» واحد جمع کن و مدرک بگیر تا سطحت بالا بره."),
-        _gq("🚗 ماشین و گاراژ", f"<code>ماشینم</code> پنل ماشین\n<code>گاراژ</code> جدول ماشین‌ها\nماشین‌ها به ترتیب خریده میشن. هر ۴ قطعه (موتور، بدنه، لاستیک، شیشه و رینگ) تا سطح {CAR_MAX_LEVEL} ارتقا می‌خوره و رنگ ماشین {CAR_COLOR_PRICE:,} تومنه. درآمد ساعتی میره تو صندوق (سقف {CAR_VAULT_CAP:,} تومن برای هر ماشین) و با دکمه «جمع کن» برداشت میشه.\n🛷 سورتمه رایگانه، ساعتی ۱ تا ۱۰ میلیون درآمد داره و صندوق جداش تا {SLEIGH_VAULT_CAP:,} تومن پر میشه.\n🎅 سورتمه به‌جای شهر فرش میره هدیه‌رسونی بابانوئل."),
+        _gq("🚗 ماشین و گاراژ", f"<code>ماشینم</code> پنل ماشین\n<code>گاراژ</code> جدول ماشین‌ها\nماشین‌ها به ترتیب خریده میشن. هر ۴ قطعه (موتور، بدنه، لاستیک، شیشه و رینگ) تا سطح {CAR_MAX_LEVEL} ارتقا می‌خوره و رنگ ماشین {CAR_COLOR_PRICE:,} تومنه. درآمد ساعتی میره تو صندوق (سقف {CAR_VAULT_CAP:,} تومن برای هر ماشین) و با دکمه «جمع کن» برداشت میشه.\n🛷 سورتمه رایگانه، ساعتی ۱ تا ۱۰ میلیون درآمد داره و صندوق جداش تا {SLEIGH_VAULT_CAP:,} تومن پر میشه.\n🎅 قطعه‌های سورتمه: گوزن‌ها، کیسه‌ی هدیه، تیغه‌های برفی، زنگوله و فانوس. سورتمه به‌جای شهر فرش میره هدیه‌رسونی بابانوئل."),
         _gq("🏠 خونه", "<code>خونه</code>\nخرید و تعمیر خونه و وسایلش و جمع کردن درآمدش."),
         _gq("👋 سلام", f"روی پیام کاربر ریپلای کن و بنویس <code>سلام</code>، <code>درود</code>، <code>های</code>، <code>hi</code> یا <code>hello</code>\nهر دو نفر {_fmt_en(GREET_ENERGY)} انرژی و {GREET_MONEY:,} تومن (تو پروفیت) می‌گیرن (هر کاربر هر ۵ دقیقه؛ کولداونش با بوس و بغل مشترکه). سلام خیانت حساب نمیشه."),
         _gq("🤗 بوس و بغل", f"روی پیام کاربر ریپلای کن و بنویس <code>بوس</code> یا <code>بغل</code>\nهر کاربر رو هر ۵ دقیقه یه بار می‌شه بغل/بوس کرد. به هر دو نفر انرژی و {HUG_MONEY[0]} تا {HUG_MONEY[1]} تومن (تو پروفیت) می‌رسه. بوس و بغل روی همسر بقیه ۳ انرژی منفی داره."),
@@ -30184,6 +30184,19 @@ CAR_PARTS = {
     "tires": ("لاستیک‌ها", "🛞", "up_tires"),
     "glass_rims": ("شیشه‌ها و رینگ", "🪟", "up_glass_rims"),
 }
+# قطعه‌های سورتمه (همون ستون‌های دیتابیس، فقط اسم و ایموجی فرق داره)
+SLEIGH_PARTS = {
+    "engine": ("گوزن‌ها", "🦌", "up_engine"),
+    "body": ("کیسه‌ی هدیه", "🎁", "up_body"),
+    "tires": ("تیغه‌های برفی", "❄️", "up_tires"),
+    "glass_rims": ("زنگوله و فانوس", "🔔", "up_glass_rims"),
+}
+
+
+def car_parts(idx: int) -> dict:
+    return SLEIGH_PARTS if idx == SLEIGH_IDX else CAR_PARTS
+
+
 CAR_IMAGE_FILES = ["pride.jpg", "supra.jpg", "bmw.jpg", "lamborghini.jpg", "bugatti.jpg", "sleigh.jpg"]
 # عکس سورتمه داخل خود فایل (اگه cars/sleigh.jpg باشه، اون اولویت داره)
 SLEIGH_IMAGE_B64 = """
@@ -34101,8 +34114,8 @@ async def _owned_cars(uid: int) -> dict[int, asyncpg.Record]:
 def _upgrade_btn(car_row, uid: int, idx: int, style: str):
     """اگه همه‌ی قطعه‌های ماشین به لول آخر رسیده باشن، ایموجی لول آخر نشون داده میشه."""
     if car_row is not None and all(int(car_row[col] or 0) >= CAR_MAX_LEVEL for _l, _i, col in CAR_PARTS.values()):
-        return btn("ماشین در آخرین سطح", "success", icon=MAX_LEVEL_EID, callback_data=f"car:upmenu:{uid}:{idx}:0")
-    return btn("⬆️ ارتقای ماشین", style, callback_data=f"car:upmenu:{uid}:{idx}:0")
+        return btn("سورتمه در آخرین سطح" if idx == SLEIGH_IDX else "ماشین در آخرین سطح", "success", icon=MAX_LEVEL_EID, callback_data=f"car:upmenu:{uid}:{idx}:0")
+    return btn("⬆️ ارتقای سورتمه" if idx == SLEIGH_IDX else "⬆️ ارتقای ماشین", style, callback_data=f"car:upmenu:{uid}:{idx}:0")
 
 
 # ───────────────────────── شهر فرش (سفر ۲۵ دقیقه‌ای ماشین) ─────────────────────────
@@ -34301,7 +34314,7 @@ def garage_car(uid: int, idx: int, color: int, owned_row, balance: int):
     if owned_row:
         profit = car_profit(idx, owned_row)
         vault = int(owned_row["pending_profit"] or 0)
-        head = B(f"🔑 ماشین شما: {emo} {html.escape(name)}" + ("" if idx == SLEIGH_IDX else f"\n🎨 رنگ فعلی: {cname}"))
+        head = B(("🔑 " if idx == SLEIGH_IDX else "🔑 ماشین شما: ") + f"{emo} {html.escape(name)}" + ("" if idx == SLEIGH_IDX else f"\n🎨 رنگ فعلی: {cname}"))
         income = mono_table(("💵 درآمد", "مقدار (تومن)"), [
             ("پایه", fmt_short(base)),
             ("پاداش قطعات", "+" + fmt_short(profit - base)),
@@ -34310,7 +34323,7 @@ def garage_car(uid: int, idx: int, color: int, owned_row, balance: int):
         ])
         parts = mono_table(("🧰 قطعه", "سطح", "پیشرفت"), [
             (label, f"{int(owned_row[col] or 0)}/{CAR_MAX_LEVEL}", _bar(owned_row[col] or 0))
-            for _k, (label, _icon, col) in CAR_PARTS.items()
+            for _k, (label, _icon, col) in car_parts(idx).items()
         ])
         text = f"{head}\n{income}\n{parts}\n" + B(f"👛 کیف پول: {balance:,} تومن")
         kb = _car_keyboard(uid, idx, owned_row, balance)
@@ -34364,17 +34377,18 @@ def _next_car_idx(owned: dict) -> int:
 def car_panel_rows(idx: int, owned: dict, balance: int):
     """سطرهای جدول پنل ماشین: [(عنوان، مقدار)]"""
     car = owned[idx]
-    total_income = sum(car_profit(i, r) for i, r in owned.items())
-    total_vault = sum(int(r["pending_profit"] or 0) for r in owned.values())
+    shown = {idx: car} if idx == SLEIGH_IDX else owned
+    total_income = sum(car_profit(i, r) for i, r in shown.items())
+    total_vault = sum(int(r["pending_profit"] or 0) for r in shown.values())
     rows = [
         ("⏱ درآمد ساعتی", f"{fmt_short(total_income)} تومن"),
         ("💰 توی صندوق", f"{total_vault:,} تومن"),
     ]
-    for _k, (label, icon, col) in CAR_PARTS.items():
+    for _k, (label, icon, col) in car_parts(idx).items():
         lv = int(car[col] or 0)
         rows.append((f"{icon} {label}", f"{_bar(lv)} {lv}/{CAR_MAX_LEVEL}"))
     if idx == SLEIGH_IDX:
-        rows.insert(2, ("🛷 صندوق سورتمه", f"{int(car['pending_profit'] or 0):,} از {SLEIGH_VAULT_CAP:,}"))
+        rows[1] = ("💰 صندوق سورتمه", f"{total_vault:,} از {SLEIGH_VAULT_CAP:,} تومن")
     nxt = _next_car_idx(owned)
     if nxt < SLEIGH_IDX:
         n = CARS[nxt]
@@ -34389,7 +34403,8 @@ def car_panel_rich_html(idx: int, owned: dict, balance: int) -> str:
     name, _en, emo, _price, _base = CARS[idx]
     cname = CAR_COLORS[int(owned[idx]["color"])][0]
     ctxt = "" if idx == SLEIGH_IDX else f" · 🎨 {html.escape(cname)}"
-    out = [f"<p>🔑 ماشین شما: {emo} {html.escape(name)}{ctxt}</p><table>"]
+    title = "سورتمه‌ی شما" if idx == SLEIGH_IDX else "ماشین شما"
+    out = [f"<p>🔑 {title}: {emo} {html.escape(name)}{ctxt}</p><table>"]
     for k, v in car_panel_rows(idx, owned, balance):
         out.append(f"<tr><td>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>")
     out.append("</table>")
@@ -34422,8 +34437,9 @@ def car_panel_pre(idx: int, owned: dict, balance: int) -> str:
     name, _en, emo, _price, _base = CARS[idx]
     car = owned[idx]
     cname = CAR_COLORS[int(car["color"])][0]
-    total_income = sum(car_profit(i, r) for i, r in owned.items())
-    total_vault = sum(int(r["pending_profit"] or 0) for r in owned.values())
+    shown = {idx: car} if idx == SLEIGH_IDX else owned
+    total_income = sum(car_profit(i, r) for i, r in shown.items())
+    total_vault = sum(int(r["pending_profit"] or 0) for r in shown.values())
 
     def lvl(col: str) -> str:
         lv = int(car[col] or 0)
@@ -34449,7 +34465,9 @@ def car_panel_pre(idx: int, owned: dict, balance: int) -> str:
         f"کیف پول {_cpe('wallet')}: {balance:,} تومن",
     ]
     if idx == SLEIGH_IDX:
-        lines.insert(3, f"🛷 صندوق سورتمه: {int(car['pending_profit'] or 0):,} از {SLEIGH_VAULT_CAP:,} تومن")
+        lines[0] = "🛷 سورتمه‌ی بابانوئل"
+        lines[2] += f" از {SLEIGH_VAULT_CAP:,}"
+        lines[3:7] = [f"{label} {icon}: {lvl(col)}" for label, icon, col in SLEIGH_PARTS.values()]
     return B(f"\n{CP_SEP}\n".join(lines))
 
 
@@ -34618,7 +34636,7 @@ async def _show_upgrade_menu(q, uid: int, idx: int):
     if not car:
         await q.answer("اول این ماشین را بخر.", show_alert=True); return
     rows, trs = [], []
-    for key, (label, icon, col) in CAR_PARTS.items():
+    for key, (label, icon, col) in car_parts(idx).items():
         lv = int(car[col] or 0)
         cost = car_upgrade_cost(idx, lv)
         trs.append((label, f"{lv}/{CAR_MAX_LEVEL}", fmt_short(cost) if lv < CAR_MAX_LEVEL else "حداکثر"))
@@ -34627,7 +34645,7 @@ async def _show_upgrade_menu(q, uid: int, idx: int):
         else:
             rows.append([btn(f"{icon} ارتقای {label} • سطح {lv}/{CAR_MAX_LEVEL} • {fmt_toman(cost)}", "primary", callback_data=f"car:upgrade:{uid}:{idx}:{key}")])
     rows.append([btn("🔙 برگشت", callback_data=f"car:refresh:{uid}:{idx}:0")])
-    cap = B(f"⬆️ ارتقای ماشین {html.escape(CARS[idx][0])}\nهر قطعه جداگانه تا سطح {CAR_MAX_LEVEL} ارتقا می‌یابد.") + "\n" + mono_table(("🧰 قطعه", "سطح", "هزینه بعدی"), trs)
+    cap = B(f"⬆️ ارتقای {'' if idx == SLEIGH_IDX else 'ماشین '}{html.escape(CARS[idx][0])}\nهر قطعه جداگانه تا سطح {CAR_MAX_LEVEL} ارتقا می‌یابد.") + "\n" + mono_table(("🧰 قطعه", "سطح", "هزینه بعدی"), trs)
     await _edit_cap(q, cap, InlineKeyboardMarkup(rows))
 
 async def car_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -34733,7 +34751,7 @@ async def car_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif act == "upgrade":
         if len(p) < 5 or p[4] not in CAR_PARTS:
             await q.answer(); return
-        key = p[4]; label, icon, col = CAR_PARTS[key]
+        key = p[4]; label, icon, col = car_parts(idx)[key]
         car = (await _owned_cars(uid)).get(idx)
         if not car:
             await q.answer("اول ماشین را بخر.", show_alert=True); return
