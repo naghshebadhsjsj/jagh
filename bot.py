@@ -8182,7 +8182,7 @@ _API_PERM = {
 }
 
 _GET = {
-    "/api/me": _g_me, "/api/myself": _g_myself, "/api/myself/cooldowns": _g_myself_cooldowns, "/api/myself/find": _g_myself_find, "/api/myself/pet": _g_myself_pet, "/api/myself/ff": _g_myself_ff, "/api/myself/ff-img": _g_myself_ff_img, "/api/myself/photo": _g_myself_photo, "/api/myself/car-photo": _g_myself_car_photo, "/api/myself/special": _g_myself_special, "/api/myself/special-img": _g_myself_special_img, "/api/giveaway/referrals": _g_giveaway_referrals, "/api/stats": _g_stats, "/api/groups": _g_groups, "/api/group": _g_group, "/api/messages": _g_messages,
+    "/api/me": _g_me, "/api/myself": _g_myself, "/api/myself/cooldowns": _g_myself_cooldowns, "/api/myself/find": _g_myself_find, "/api/myself/pet": _g_myself_pet, "/api/myself/photo": _g_myself_photo, "/api/myself/car-photo": _g_myself_car_photo, "/api/myself/special": _g_myself_special, "/api/myself/special-img": _g_myself_special_img, "/api/giveaway/referrals": _g_giveaway_referrals, "/api/stats": _g_stats, "/api/groups": _g_groups, "/api/group": _g_group, "/api/messages": _g_messages,
     "/api/users": _g_users, "/api/user": _g_user, "/api/avatar": _g_avatar, "/api/media": _g_media,
     "/api/tasks": _g_tasks, "/api/log": _g_log, "/api/bc/status": _g_bc_status,
 }
@@ -8190,7 +8190,7 @@ _POST = {
     "/api/user/adjust": _p_adjust, "/api/user/ban": _p_ban, "/api/user/unban": _p_unban,
     "/api/task/add": _p_task_add, "/api/task/delete": _p_task_del, "/api/toggle": _p_toggle,
     "/api/bc/start": _p_bc_start, "/api/emoji/create": _p_emoji_create,
-    "/api/myself/bank": _p_myself_bank, "/api/myself/transfer": _p_myself_transfer, "/api/myself/pet": _p_myself_pet, "/api/myself/ff": _p_myself_ff,
+    "/api/myself/bank": _p_myself_bank, "/api/myself/transfer": _p_myself_transfer, "/api/myself/pet": _p_myself_pet, 
     "/api/myself/machine": _p_myself_machine, "/api/myself/car/collect": _p_myself_car_collect,
     "/api/myself/car/upgrade": _p_myself_car_upgrade, "/api/myself/car/color": _p_myself_car_color, "/api/myself/gender": _p_myself_gender, "/api/myself/special/buy": _p_myself_special_buy, "/api/myself/special/toggle": _p_myself_special_toggle,
 }
@@ -41991,6 +41991,12 @@ async def _p_myself_ff(b, user):
                 msg, bad, _v, _i = await _ff_act(c, uid, d, act, ["ff", act, uid, k if act == "b" else str(i), k], now)
                 await _ff_save(c, uid, d)
     return _j({"message": msg or "", "bad": bool(bad), "state": _ff_state(d, now)})
+
+
+# مسیرهای مینی‌اپِ فست‌فودی (بعد از تعریف توابع ثبت میشن)
+_GET["/api/myself/ff"] = _g_myself_ff
+_GET["/api/myself/ff-img"] = _g_myself_ff_img
+_POST["/api/myself/ff"] = _p_myself_ff
 
 
 async def fastfood_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
