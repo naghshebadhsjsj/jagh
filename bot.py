@@ -1071,6 +1071,8 @@ async def init_db(app: Application):
                     JINGO_WIN_CHANCE = max(JINGO_WIN_MIN, min(JINGO_WIN_MAX, float(r["value"])))
             except Exception:
                 log.exception("bad %s in db", r["key"])
+        global BUY_X2
+        BUY_X2 = await c.fetchval("SELECT value FROM bot_settings WHERE key = 'buy_x2'") == "1"
         try:   # بسته‌های خرید پول بازی که پشتیبانی تنظیم کرده
             _bp = await c.fetchval("SELECT value FROM bot_settings WHERE key = 'buy_packages'")
             if _bp:
@@ -4295,10 +4297,11 @@ function StoreScreen(){
   box.replaceChildren(h('div',{class:'empty'},'در حال دریافت فروشگاه…'));
   try{
    const cat=await api('/api/social/store/catalog');
+   window.BUY_CARD=cat.buy_card;window.BUY_OWNER=cat.buy_owner;
    box.replaceChildren(h('div',{class:'st-grid'},...cat.packages.map((p,i)=>h('button',{class:'st-card m'+(i%4),onclick:()=>openMoney(i,p)},h('div',{class:'big'},'💰'),h('b',{},p.title+' پول بازی'),h('small',{},num(p.price)+' تومان')))));
   }catch(e){box.replaceChildren(h('div',{class:'empty err'},e.message))}
  }
- function cardBox(card,owner){return h('div',{class:'st-note'},'💳 شماره کارت (برای کپی بزن):',h('div',{style:'margin-top:6px'},h('button',{class:'btn gh',style:'width:100%;direction:ltr;letter-spacing:1px',onclick:()=>copy(card)},card)),owner?h('div',{style:'margin-top:6px'},'👤 به نام: '+owner):null)}
+ function cardBox(card,owner){const nice=String(card).replace(/(.{4})(?=.)/g,'$1 ');return h('div',{class:'st-note'},'💳 شماره کارت (برای کپی بزن):',h('button',{class:'btn gh',style:'width:100%;margin-top:6px;direction:ltr;font-size:18px;font-weight:700;letter-spacing:1px',onclick:()=>copy(card)},nice+'  📋'),owner?h('div',{style:'margin-top:6px'},'👤 به نام: '+owner):null)}
  function openMoney(i,p){sheet(p.title+' پول بازی',close=>{
   const fi=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp',class:'sfile'});
   const pick=h('button',{class:'btn gh',style:'width:100%;margin-top:8px',onclick:()=>fi.click()},'📸 انتخاب عکس رسید');
@@ -4312,6 +4315,171 @@ function StoreScreen(){
 /* ───── خانه ───── */
 const MASCOT='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#8b5cf6"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs><rect width="128" height="128" rx="30" fill="url(#g)"/><path d="M64 15 77 43 108 47 86 69 91 101 64 86 37 101 42 69 20 47 51 43Z" fill="#fbbf24" stroke="#fff1b8" stroke-width="3" stroke-linejoin="round"/><circle cx="64" cy="62" r="12" fill="#fff7ed"/><path d="M56 62h16M64 54v16" stroke="#6d28d9" stroke-width="4" stroke-linecap="round"/></svg>');;
 const openUserProfile=uid=>{if(window.IS_STAFF&&uid)openProfile(uid)};
+function cooldownBoard(){
+ const css=h('style',{});
+ css.textContent='.cd-wrap{margin:4px 12px 16px}.cd-head{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 10px}.cd-head span{font-size:12px;color:var(--hint)}.cd-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cd{display:flex;align-items:center;gap:10px;padding:10px;border-radius:18px;background:var(--sec);border:1px solid transparent;min-width:0}.cd.ok{border-color:#22c55e88;box-shadow:0 0 16px #22c55e33}.cd-ring{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) var(--p),var(--line) 0)}.cd-ring i{width:38px;height:38px;border-radius:50%;background:var(--sec);display:grid;place-items:center;font-style:normal;font-size:19px}.cd b{display:block;font-size:13px}.cd small{display:block;font-size:12px;color:var(--c);font-variant-numeric:tabular-nums;font-weight:700}';
+ const count=h('span',{},'در حال دریافت…'),grid=h('div',{class:'cd-grid'});
+ const root=h('div',{class:'cd-wrap'},css,h('div',{class:'cd-head'},h('b',{},'⏱ کولداون‌ها'),count),grid);
+ let cards=[],busy=false,last=0;
+ const fmt=t=>{const H=Math.floor(t/3600),M=Math.floor(t%3600/60),S=t%60,z=n=>String(n).padStart(2,'0');return (H?H+':'+z(M):z(M))+':'+z(S)};
+ function paint(){
+  let ready=0;
+  for(const c of cards){
+   const it=c.it,left=Math.max(0,Math.ceil((c.end-Date.now())/1000)),wait=left>0,off=!wait&&!!it.state&&!it.state.endsWith('آماده'),ok=!wait&&!off;
+   if(ok)ready++;
+   c.el.className='cd'+(ok?' ok':'');
+   c.el.style.setProperty('--c',wait?(it.icon==='🚔'?'#ef4444':'#f59e0b'):off?'#94a3b8':'#22c55e');
+   c.ring.style.setProperty('--p',(wait?Math.max(3,100-left/Math.max(1,it.total)*100):100)+'%');
+   c.txt.textContent=wait?((it.note?it.note+' ':'')+fmt(left)):(it.state||'آماده ✓');
+  }
+  if(cards.length)count.textContent=ready+' تا آماده';
+ }
+ async function load(){
+  if(busy)return;busy=true;last=Date.now();
+  try{
+   const d=await api('/api/myself/cooldowns');
+   cards=d.items.map(it=>{const txt=h('small',{}),ring=h('div',{class:'cd-ring'},h('i',{},it.icon));return {it,txt,ring,end:Date.now()+it.left*1000,el:h('div',{},ring,h('div',{},h('b',{},it.name),txt))}});
+   grid.replaceChildren(...cards.map(c=>c.el));paint();
+  }catch(e){if(!cards.length)count.textContent=e.message}
+  busy=false;
+ }
+ setInterval(()=>{if(document.hidden||!root.offsetParent)return;if(Date.now()-last>15000)load();else paint()},1000);
+ load();return root;
+}
+
+function walletCards(onMoney){
+ const css=h('style',{});
+ css.textContent='.wl{margin:4px 12px 12px;padding:14px;border-radius:20px;background:var(--sec)}.wl-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.wl-big{font-size:22px;font-weight:800;margin-bottom:8px}.wl input{box-sizing:border-box;width:100%;padding:11px 12px;margin-bottom:8px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit}.wl-row{display:flex;gap:8px}.wl-row button{flex:1;min-width:0}.wl-bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin:3px 0 8px}.wl-bar i{display:block;height:100%;background:#a78bfa}.wl small{color:var(--hint)}';
+ const digits=v=>String(v).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬ ]/g,'').trim();
+ const amountOf=i=>{const n=Number(digits(i.value));return Number.isSafeInteger(n)&&n>0?n:0};
+ const inp=(ph,mode)=>h('input',{type:'text',inputmode:mode||'numeric',placeholder:ph,dir:'auto'});
+ const btn=(label,cls,fn)=>{const b=h('button',{class:'pb '+cls,onclick:async()=>{b.disabled=true;try{await fn()}catch(e){toast(e.message,1)}b.disabled=false}},label);return b};
+
+ /* بانک */
+ let me={};
+ const bankV=h('div',{class:'wl-big'},'…'),pocketV=h('small',{}),bAmt=inp('مبلغ به تومان');
+ async function loadMe(){me=await api('/api/myself');bankV.textContent=num(me.bank)+' تومان';pocketV.textContent='جیب: '+num(me.pocket);onMoney(me)}
+ async function bank(action){const amount=amountOf(bAmt);if(!amount)return toast('مبلغ معتبر وارد کن',1);await api('/api/myself/bank',{action,amount});bAmt.value='';toast(action==='withdraw'?'برداشت شد':'واریز شد');await loadMe()}
+ const bankBox=h('div',{class:'wl'},h('div',{class:'wl-h'},h('b',{},'🏦 بانک'),pocketV),bankV,bAmt,
+  h('div',{class:'wl-row'},btn('برداشت','green',()=>bank('withdraw')),btn('واریز (کارمزد ۵٬۰۰۰)','blue',()=>bank('deposit'))),
+  h('button',{class:'btn gh',style:'width:100%;margin-top:8px',onclick:()=>{bAmt.value=me.bank||''}},'کل موجودی بانک'));
+
+ /* انتقال */
+ const to=inp('یوزرنیم یا آیدی عددی','text'),tAmt=inp('مبلغ انتقال (از جیب)');
+ async function send(){
+  const q=digits(to.value),amount=amountOf(tAmt);
+  if(!q||!amount)return toast('گیرنده و مبلغ رو وارد کن',1);
+  const u=await api('/api/myself/find?q='+encodeURIComponent(q));
+  if(!await ask('انتقال '+num(amount)+' تومان به «'+u.name+'»'+(u.username?' (@'+u.username+')':'')+' با آیدی '+u.user_id+' انجام بشه؟'))return;
+  await api('/api/myself/transfer',{user_id:u.user_id,amount});
+  tAmt.value='';toast('انتقال انجام شد');await loadMe();
+ }
+ const sendBox=h('div',{class:'wl'},h('div',{class:'wl-h'},h('b',{},'💸 انتقال پول')),to,tAmt,h('div',{class:'wl-row'},btn('ارسال','pink',send)));
+
+ /* پت */
+ const petBody=h('div',{},h('small',{},'در حال دریافت…'));
+ let acts=[],petAt=0;
+ function tick(){for(const a of acts){const left=Math.max(0,Math.ceil((a.end-Date.now())/1000));a.b.disabled=left>0;a.b.textContent=left?a.label+' '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):a.label}}
+ async function loadPet(){
+  petAt=Date.now();
+  const p=await api('/api/myself/pet');
+  if(!p.owned){acts=[];petBody.replaceChildren(h('small',{},'هنوز پت نداری. تو ربات بنویس «پت» و اولین پتت رو بخر.'));return}
+  const bar=(label,v)=>[h('small',{},label+' '+num(v)+'٪'),h('div',{class:'wl-bar'},h('i',{style:'width:'+v+'%'}))];
+  acts=[['pet','🤚 نوازش'],['feed','🍖 غذا'],['walk','🦮 گردش']].map(([kind,label])=>{
+   const b=btn(label,'green',async()=>{const r=await api('/api/myself/pet',{kind});toast(r.message);await loadPet();await loadMe()});
+   return {b,label,end:Date.now()+p.cd[kind]*1000}});
+  petBody.replaceChildren(h('div',{class:'wl-h'},h('b',{},p.name),h('small',{},p.type+' • رنک '+num(p.rank))),...bar('شکم',p.belly),...bar('محبوبیت',p.pop),
+   h('div',{class:'wl-row'},acts.map(a=>a.b)),h('small',{},'هزینه‌ی هر غذا: '+num(p.cost)+' تومان'));
+  tick();
+ }
+ const petBox=h('div',{class:'wl'},h('div',{class:'wl-h'},h('b',{},'🐾 پت من')),petBody);
+
+ const root=h('div',{},css,bankBox,petBox,sendBox);
+ const refresh=()=>{loadMe().catch(e=>toast(e.message,1));loadPet().catch(e=>petBody.replaceChildren(h('small',{},e.message)))};
+ setInterval(()=>{if(document.hidden||!root.offsetParent)return;if(Date.now()-petAt>30000)refresh();else tick()},1000);
+ refresh();return root;
+}
+
+function FastFoodScreen(){
+ const root=h('div',{class:'scr'}),box=h('div',{class:'scroll'}),css=h('style',{});
+ css.textContent=`.ff{padding:0 10px 30px}.ff h4{margin:16px 4px 8px}.ff-hero{width:100%;height:150px;object-fit:cover;border-radius:22px;display:block}
+.ff-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px;border-radius:22px;background:repeating-linear-gradient(0deg,#0000 0 23px,#ffffff14 23px 24px),repeating-linear-gradient(90deg,#7f1d1d 0 23px,#991b1b 23px 24px)}
+.ff-fr{border:0;padding:6px;border-radius:16px;background:linear-gradient(#e5e7eb,#6b7280);color:#111;font:inherit;min-width:0}
+.ff-oil{position:relative;height:76px;overflow:hidden;border-radius:12px;background:#374151;box-shadow:inset 0 6px 12px #000a;display:grid;place-items:center;font-size:34px}
+.hot .ff-oil{background:radial-gradient(circle at 50% 70%,#fbbf24,#b45309)}.hot .ff-food{animation:ffbob .7s ease-in-out infinite alternate}.ff-food{position:relative;z-index:1}
+.ff-oil i{position:absolute;bottom:-8px;width:7px;height:7px;border-radius:50%;background:#fff8;animation:ffbub 1.1s linear infinite}
+.ff-oil s{position:absolute;top:30px;font-size:18px;text-decoration:none;opacity:0;animation:ffsmoke 2s ease-out infinite}
+.rdy{box-shadow:0 0 0 3px #22c55e,0 0 20px #22c55e}.rdy .ff-food{animation:ffbob .4s ease-in-out infinite alternate}.brn .ff-food{filter:grayscale(1) brightness(.35)}
+.ff-fr small{display:block;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.ff-counter{display:flex;flex-wrap:wrap;gap:6px;padding:12px;border-radius:18px;background:linear-gradient(#a16207,#713f12)}
+.ff-pl{width:42px;height:42px;border:0;border-radius:50%;background:radial-gradient(circle,#fff 55%,#cbd5e1 58%,#fff 75%);font-size:22px;padding:0;color:#111}
+.ff-cus{display:flex;gap:10px;align-items:center;padding:10px;margin-bottom:8px;border-radius:18px;background:var(--sec);animation:ffin .5s ease-out both}
+.ff-face{font-size:36px}.ff-say{flex:1;min-width:0;font-size:13px}
+.ff-fridge{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:10px;border-radius:18px;background:linear-gradient(135deg,#e0f2fe,#7dd3fc)}
+.ff-fridge button,.ff-menu button{border:0;border-radius:12px;padding:8px 2px;background:#fffc;color:#111;font:inherit;font-size:12px}
+.ff-menu{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.ff-menu button{background:var(--sec);color:inherit;font-size:13px}.ff-menu button:disabled{opacity:.45}
+.ff-fly{position:fixed;z-index:300;font-size:30px;pointer-events:none}
+@keyframes ffbob{to{transform:translateY(-6px) rotate(8deg)}}@keyframes ffbub{to{transform:translateY(-70px);opacity:0}}
+@keyframes ffsmoke{30%{opacity:.9}to{transform:translateY(-44px) scale(1.8);opacity:0}}@keyframes ffin{from{transform:translateX(-100%);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ff *{animation:none!important}}`;
+ let d=null,at=0,busy=false,pick=null,hero=null,timers=[];
+ const mm=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+ const gone=()=>Math.floor((Date.now()-at)/1000);
+ function fly(from,emoji){const r=from.getBoundingClientRect(),e=h('div',{class:'ff-fly',style:'left:'+(r.left+r.width/2-15)+'px;top:'+r.top+'px'},emoji);document.body.append(e);
+  e.animate([{transform:'none',opacity:1},{transform:'translateY(-110px) scale(1.7)',opacity:0}],{duration:900,easing:'ease-out'}).onfinish=()=>e.remove()}
+ async function act(body,el,emoji){
+  if(busy)return;busy=true;
+  try{const r=await api('/api/myself/ff',body);d=r.state;at=Date.now();if(r.message)toast(r.message,r.bad);if(!r.bad&&el&&emoji)fly(el,emoji);pick=null;draw()}catch(e){toast(e.message,1)}
+  busy=false;
+ }
+ async function load(){
+  if(busy)return;busy=true;
+  try{d=await api('/api/myself/ff');at=Date.now();draw()}catch(e){box.replaceChildren(h('div',{class:'empty err'},e.message))}
+  busy=false;
+ }
+ const buy=async(a,i,cost,name)=>{if(await ask('خرید '+name+' به قیمت '+num(cost)+' تومان؟'))act({act:a,i})};
+ function fryer(x,i){
+  if(!x.f)return h('button',{class:'ff-fr',onclick:()=>{pick=i;draw()}},h('div',{class:'ff-oil'},'➕'),h('small',{},pick===i?'غذا رو انتخاب کن':'خالی'));
+  const e=d.items[x.f].emoji,label=h('small',{}),oil=h('div',{class:'ff-oil'},h('span',{class:'ff-food'},e));
+  const el=h('button',{class:'ff-fr'},oil,label);
+  let state='';
+  const paint=()=>{
+   const left=Math.max(0,x.left-gone()),burn=Math.max(0,x.burnIn-gone()),now=x.burnt||!burn?'brn':left?'hot':'rdy';
+   label.textContent=now==='brn'?'سوخت! بنداز دور':left?mm(left):'بردار · '+mm(burn);
+   if(now===state)return;state=now;el.className='ff-fr '+now;
+   oil.querySelectorAll('i,s').forEach(n=>n.remove());
+   for(let k=0;k<(now==='hot'?7:now==='brn'?3:0);k++)oil.append(now==='hot'?h('i',{style:'left:'+(8+k*13)+'%;animation-delay:'+k*.17+'s'}):h('s',{style:'left:'+(20+k*25)+'%;animation-delay:'+k*.6+'s'},'💨'));
+  };
+  el.onclick=()=>{if(state==='hot')return toast('هنوز داره سرخ می‌شه');act({act:state==='brn'?'j':'t',i},el,state==='brn'?'🗑':e)};
+  timers.push(paint);paint();return el;
+ }
+ function draw(){
+  timers=[];
+  if(!d.built){box.replaceChildren(h('div',{class:'ff'},h('h4',{},'هنوز فست فودی نداری (لول '+num(d.level)+' به بالا)'),h('button',{class:'pb gold',onclick:()=>act({act:'build'})},'ساخت · '+num(d.cost)+' تومان')));return}
+  const fr=d.fr.map(fryer);
+  if(d.fr.length<d.frMax)fr.push(h('button',{class:'ff-fr',onclick:()=>buy('y',d.fr.length,d.frCost,'سرخ کن')},h('div',{class:'ff-oil'},'🔒'),h('small',{},'خرید سرخ کن')));
+  const menu=pick===null?null:h('div',{},h('h4',{},'چی سرخ کنیم؟'),h('div',{class:'ff-menu'},d.foods.map(f=>{const m=d.items[f.k];const b=h('button',{onclick:()=>act({act:'c',i:pick,k:f.k},b,'🔥')},m.emoji+' '+m.name,h('br'),f.open?num(f.cost)+' تومان · '+num(f.min)+' دقیقه':'🔒 '+num(f.done)+' از '+num(f.need)+' فروش '+d.items[f.prev].name);b.disabled=!f.open;return b})));
+  const plated=d.foods.flatMap(f=>Array(d.stock[f.k]||0).fill(d.items[f.k].emoji));
+  const plates=Array.from({length:d.pl},(_,i)=>h('button',{class:'ff-pl'},plated[i]||''));
+  if(d.pl<d.plMax)plates.push(h('button',{class:'ff-pl',onclick:()=>buy('z',d.pl,d.plCost,'بشقاب')},'➕'));
+  const next=h('small',{});timers.push(()=>next.textContent='مشتری‌های بعدی تا '+mm(Math.max(0,d.next-gone())));
+  const faces=['🧔','👩','👨‍🦱','👵','🧒','👩‍🦰','👴','🧕'];
+  const orders=d.orders.map((o,n)=>{const serve=h('button',{class:'pb '+(o.ok?'green':'dark'),style:'width:auto',onclick:()=>act({act:'s',i:o.id},serve,'💰')},num(o.total));
+   return h('div',{class:'ff-cus',style:'animation-delay:'+Math.min(n,8)*.08+'s'},h('span',{class:'ff-face'},faces[o.id%faces.length]),h('div',{class:'ff-say'},o.l.map(([k,q])=>h('div',{},d.items[k].emoji+' '+d.items[k].name+' ×'+num(q)))),serve)});
+  const fridge=d.fridge.map(k=>{const b=h('button',{onclick:()=>act({act:'b',k},b,d.items[k].emoji)},h('div',{style:'font-size:26px'},d.items[k].emoji),d.items[k].name,h('br'),num(d.stock[k]||0));return b});
+  const all=h('button',{class:'pb gold',onclick:()=>act({act:'a'},all,'💰')},'تحویل همه‌ی سفارش‌های آماده');
+  box.replaceChildren(h('div',{class:'ff'},hero,h('h4',{},'🍳 آشپزخونه'),h('div',{class:'ff-wall'},fr),menu,
+   h('h4',{},'🍽 پیشخوان'),h('div',{class:'ff-counter'},plates),
+   h('h4',{},'🧊 یخچال (رایگان، ظرفیت '+num(d.fridgeCap)+')'),h('div',{class:'ff-fridge'},fridge),
+   h('h4',{},'🧾 مشتری‌ها'),next,orders.length?[all,...orders]:h('div',{class:'empty'},'فعلاً مشتری نداری')));
+  timers.forEach(t=>t());
+ }
+ root.append(css,h('div',{class:'top row'},backBtn(),h('b',{class:'grow'},'🍔 فست فودی من')),box);
+ blob('ff-hero','/api/myself/ff-img?v=p').then(u=>{if(u){hero=h('img',{class:'ff-hero',alt:'',src:u});if(d&&d.built)draw()}}).catch(()=>{});
+ setInterval(()=>{if(document.hidden||!root.offsetParent||!d)return;if(Date.now()-at>30000||(d.built&&gone()>=d.next))load();else timers.forEach(t=>t())},1000);
+ box.replaceChildren(h('div',{class:'empty'},'در حال روشن کردن اجاق…'));load();return root;
+}
+
 function HomeScreen(){
  const root=h('div',{class:'scr'}),box=h('div',{class:'scroll gscreen'});
  const sub=h('small',{},'بازی کن، ارتقا بده و بالاتر برو 🚀');
@@ -4324,7 +4492,10 @@ function HomeScreen(){
    tile('a','games','بازی‌ها','<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M8 10.5v4M6 12.5h4"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/>'),
    tile('b','store','فروشگاه','<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>'),
    tile('c','board','لیدربرد','<path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M12 14v4M8.5 20h7"/>'),
-   tile('d','myself','خودم','<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>')));
+   tile('d','myself','خودم','<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>')),
+  h('div',{class:'wl',style:'margin:4px 12px 12px'},h('button',{class:'pb gold',style:'width:100%',onclick:()=>push(FastFoodScreen())},'🍔 ورود به فست فودی')),
+  walletCards(d=>{if(d.pocket!=null)sub.textContent='موجودی جیب: '+num(d.pocket)+' تومان'}),
+  cooldownBoard());
  api('/api/myself').then(d=>{if(d&&d.name){nameB.textContent='سلام '+d.name+' 👋';if(d.pocket!=null)sub.textContent='موجودی جیب: '+num(d.pocket)+' تومان'}}).catch(()=>{});
  root.append(box);return root;
 }
@@ -6483,6 +6654,118 @@ async def _myself_cars(uid):
     return out
 
 
+async def _g_myself_cooldowns(qs, user):
+    """کولداون‌های صفحه‌ی خانه‌ی مینی‌اپ (فقط خواندن)."""
+    uid = int(user["id"])
+    row = await pool.fetchrow("SELECT * FROM users WHERE user_id=$1", uid)
+    if not row:
+        return _j({"items": []})
+    now = time.time()
+    items = []
+
+    def add(k, icon, name, until, total, note="", state=""):
+        items.append({"k": k, "icon": icon, "name": name, "left": max(0, int(float(until or 0) - now + 0.999)),
+                      "total": int(total), "note": note, "state": state})
+
+    add("work", "💼", "کار", float(row["last_shift"] or 0) + SHIFT_COOLDOWN, SHIFT_COOLDOWN)
+    add("edu", "📚", "درس", float(row["edu_last"] or 0) + EDU_COOLDOWN, EDU_COOLDOWN)
+
+    rob = await pool.fetchrow("SELECT cooldown_until, arrest_until FROM robbery_profile WHERE user_id=$1", uid)
+    jail = float(rob["arrest_until"] or 0) if rob else 0
+    if jail > now:
+        add("crime", "🚔", "خلاف", jail, 120 * 60, "بازداشتی")
+    else:
+        add("crime", "🥷", "خلاف", rob["cooldown_until"] if rob else 0, 60 * 60)
+
+    ff = await pool.fetchrow("SELECT d FROM fastfood WHERE user_id=$1", uid)
+    if not ff:
+        add("food", "🍔", "فست فودی", 0, 1, state="نساختی")
+    else:
+        frs = [x for x in (json.loads(ff["d"] or "{}").get("fr") or []) if x.get("f")]
+        burnt = sum(1 for x in frs if _ff_burnt(x, now))
+        lefts = [(_ff_left(x, now), x) for x in frs if not _ff_burnt(x, now)]
+        ready = sum(1 for l, _ in lefts if l == 0)
+        if ready:
+            add("food", "🍔", "فست فودی", 0, 1, state=f"{ready} غذا آماده")
+        elif lefts:
+            left, x = min(lefts, key=lambda p: p[0])
+            add("food", "🍔", "فست فودی", now + left, FF_FOODS[x["f"]][6] * 60, "در حال پخت")
+        else:
+            add("food", "🍔", "فست فودی", 0, 1, state="غذا سوخته" if burnt else "سرخ کن خالیه")
+
+    cars = await pool.fetch("SELECT trip_until, bail_due FROM cars WHERE user_id=$1", uid)
+    if not cars:
+        add("car", "🚗", "ماشین", 0, 1, state="نداری")
+    else:
+        free = [float(c["trip_until"] or 0) for c in cars if int(c["bail_due"] or 0) <= 0]
+        if free:
+            add("car", "🚗", "ماشین", min(free), FARSH_COOLDOWN, "سفر")
+        else:
+            add("car", "🚗", "ماشین", 0, 1, state="توقیف شده")
+
+    house = await pool.fetchrow("SELECT repair_done_at FROM user_house WHERE user_id=$1", uid)
+    if not house:
+        add("house", "🏠", "خونه", 0, 1, state="تعمیر نشده")
+    else:
+        add("house", "🏠", "خونه", house["repair_done_at"], HOUSE_REPAIR_SECONDS, "تعمیر")
+
+    add("duel", "⚔️", "دوئل", float(row["last_duel"] or 0) + DUEL_COOLDOWN, DUEL_COOLDOWN)
+    add("faal", "🔮", "فال", float(_sk_cds_load(row).get("faal_ts") or 0) + FAAL_COOLDOWN, FAAL_COOLDOWN)
+    for kind, icon, name, cd in (("cafe_water", "💧", "آب رایگان", CAFE_WATER_COOLDOWN),
+                                 ("pair_fun", "💞", "گی / لز", PAIR_FUN_COOLDOWN)):
+        last = await pool.fetchval("SELECT last_ts FROM actor_cooldowns WHERE actor_id=$1 AND kind=$2", uid, kind)
+        add(kind, icon, name, float(last or 0) + cd, cd)
+    return _j({"items": items})
+
+
+async def _g_myself_find(qs, user):
+    """پیدا کردن گیرنده‌ی انتقال با آیدی عددی یا یوزرنیم."""
+    uid = int(user["id"])
+    q = str(qs.get("q") or "").strip().lstrip("@")
+    if not q:
+        raise _ApiError("آیدی عددی یا یوزرنیم رو وارد کن")
+    if q.isdecimal():
+        if len(q) > 18:
+            raise _ApiError("آیدی عددی نامعتبره")
+        rows = await pool.fetch("SELECT user_id, name, username FROM users WHERE user_id=$1", int(q))
+    else:
+        rows = await pool.fetch("SELECT user_id, name, username FROM users WHERE LOWER(username)=LOWER($1) LIMIT 2", q)
+    if not rows:
+        raise _ApiError("پیدا نشد؛ گیرنده باید ربات رو استارت کرده باشه")
+    if len(rows) > 1:
+        raise _ApiError("این یوزرنیم برای چند حساب ثبت شده؛ با آیدی عددی بفرست")
+    r = rows[0]
+    if int(r["user_id"]) == uid:
+        raise _ApiError("به خودت نمی‌تونی انتقال بدی")
+    return _j({"user_id": str(r["user_id"]), "name": r["name"] or "بدون اسم", "username": r["username"] or ""})
+
+
+async def _g_myself_pet(qs, user):
+    row = await pool.fetchrow("SELECT * FROM users WHERE user_id=$1", int(user["id"]))
+    if not row or int(row["pets_owned"] or 0) <= 0:
+        return _j({"owned": False})
+    now = time.time()
+    idx = max(1, min(int(row["pets_owned"]), int(row["pet_active"] or 1)))
+    st_ = _pet_st(row, idx, now)
+    return _j({"owned": True, "name": _pet_name_of(row, idx), "type": PETS[idx - 1]["name"], "rank": st_["rank"],
+               "belly": round(st_["belly"]), "pop": round(min(100.0, st_["pop"] / PET_POP_CAP * 100)),
+               "cost": PET_FEED_COST, "cd": {k: max(0, int(_pet_cd_left(row, k, now))) for k in PET_CD}})
+
+
+async def _p_myself_pet(b, user):
+    kind = str(b.get("kind") or "")
+    if kind not in PET_CD:
+        raise _ApiError("کار نامعتبره")
+    status, info = await _pet_do(int(user["id"]), kind)
+    if status == "cd":
+        raise _ApiError(f"{_duration_fa(info)} دیگه صبر کن")
+    if status != "ok":
+        raise _ApiError(_PET_FAIL.get(status, "نشد"))
+    gain, name = info
+    text = html.unescape(re.sub("<[^>]+>", "", _pet_result_text(kind, name, gain)))
+    return _j({"ok": True, "message": text})
+
+
 async def _g_myself(qs, user):
     uid = int(user["id"])
     r = await pool.fetchrow(
@@ -7554,7 +7837,7 @@ _GAME_POST = {"/api/game/crash/start": _p_game_crash_start, "/api/game/crash/cas
 
 async def _social_store_catalog(qs, user):
     """کاتالوگ فروشگاه مینی‌اپ: فقط بسته‌های پول بازی."""
-    return _j({"packages": [{"amount": a, "price": p, "title": t} for a, p, t in BUY_PACKAGES],
+    return _j({"packages": [{"amount": buy_offer(a, t)[0], "price": p, "title": buy_offer(a, t)[1]} for a, p, t in BUY_PACKAGES],
                "buy_card": BUY_CARD, "buy_owner": BUY_CARD_OWNER})
 
 
@@ -7601,6 +7884,7 @@ async def _social_store_order(b, user):
             amount, price, title = BUY_PACKAGES[i]
         except (TypeError, ValueError, IndexError):
             raise _ApiError("بسته نامعتبر است.")
+        amount, title = buy_offer(amount, title)
         pend = await pool.fetchval("SELECT count(*) FROM purchases WHERE user_id=$1 AND status='pending'", uid)
         if pend >= BUY_MAX_PENDING:
             raise _ApiError(f"تا الان {pend} درخواست در انتظار تایید داری؛ صبر کن پشتیبانی بررسی کنه.")
@@ -7898,7 +8182,7 @@ _API_PERM = {
 }
 
 _GET = {
-    "/api/me": _g_me, "/api/myself": _g_myself, "/api/myself/photo": _g_myself_photo, "/api/myself/car-photo": _g_myself_car_photo, "/api/myself/special": _g_myself_special, "/api/myself/special-img": _g_myself_special_img, "/api/giveaway/referrals": _g_giveaway_referrals, "/api/stats": _g_stats, "/api/groups": _g_groups, "/api/group": _g_group, "/api/messages": _g_messages,
+    "/api/me": _g_me, "/api/myself": _g_myself, "/api/myself/cooldowns": _g_myself_cooldowns, "/api/myself/find": _g_myself_find, "/api/myself/pet": _g_myself_pet, "/api/myself/ff": _g_myself_ff, "/api/myself/ff-img": _g_myself_ff_img, "/api/myself/photo": _g_myself_photo, "/api/myself/car-photo": _g_myself_car_photo, "/api/myself/special": _g_myself_special, "/api/myself/special-img": _g_myself_special_img, "/api/giveaway/referrals": _g_giveaway_referrals, "/api/stats": _g_stats, "/api/groups": _g_groups, "/api/group": _g_group, "/api/messages": _g_messages,
     "/api/users": _g_users, "/api/user": _g_user, "/api/avatar": _g_avatar, "/api/media": _g_media,
     "/api/tasks": _g_tasks, "/api/log": _g_log, "/api/bc/status": _g_bc_status,
 }
@@ -7906,7 +8190,7 @@ _POST = {
     "/api/user/adjust": _p_adjust, "/api/user/ban": _p_ban, "/api/user/unban": _p_unban,
     "/api/task/add": _p_task_add, "/api/task/delete": _p_task_del, "/api/toggle": _p_toggle,
     "/api/bc/start": _p_bc_start, "/api/emoji/create": _p_emoji_create,
-    "/api/myself/bank": _p_myself_bank, "/api/myself/transfer": _p_myself_transfer,
+    "/api/myself/bank": _p_myself_bank, "/api/myself/transfer": _p_myself_transfer, "/api/myself/pet": _p_myself_pet, "/api/myself/ff": _p_myself_ff,
     "/api/myself/machine": _p_myself_machine, "/api/myself/car/collect": _p_myself_car_collect,
     "/api/myself/car/upgrade": _p_myself_car_upgrade, "/api/myself/car/color": _p_myself_car_color, "/api/myself/gender": _p_myself_gender, "/api/myself/special/buy": _p_myself_special_buy, "/api/myself/special/toggle": _p_myself_special_toggle,
 }
@@ -35695,6 +35979,8 @@ def admin_menu_kb(user_id: int | None = None) -> InlineKeyboardMarkup:
         ("redeem", btn("🎟 ردیم کد", "success", callback_data="ad:rd")))
     add(("emoji", btn("📦 پک ایموجی پرمیوم بات", "success", callback_data="ad:emojipack")))
     add(("buy_prices", btn("💲 قیمت پول بازی", "success", callback_data="ad:bk")))
+    add(("buy_prices", btn("🔥 خرید پول بازی 2x: روشن ✅" if BUY_X2 else "خرید پول بازی 2x: خاموش ❌",
+                           "success" if BUY_X2 else "danger", callback_data="ad:x2")))
     add(("quiz_add", btn("❓ طرح سوال درسی", "primary", callback_data="ad:qz")),
         ("bet_odds", btn("🎰 ضرایب برد و باخت بت", "primary", callback_data="ad:odds")))
     if not rows:
@@ -35708,7 +35994,7 @@ _ADMIN_ACT_PERM = {
     "gm": "group_msgs", "gl": "group_msgs", "gu0": "group_msgs", "gu": "group_msgs",
     "ban": "ban", "unban": "unban", "task_daily": "task_daily", "task_weekly": "task_weekly",
     "toggle": "bot_toggle", "stats": "stats", "bc": "broadcast", "bcgo": "broadcast", "slist": "staff_list", "gw": "giveaway", "qz": "quiz_add",
-    "rd": "redeem", "bk": "buy_prices", "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
+    "rd": "redeem", "bk": "buy_prices", "x2": "buy_prices", "odds": "bet_odds", "oddsask": "bet_odds", "oddsreset": "bet_odds", "emojipack": "emoji",
 }
 
 
@@ -36168,6 +36454,13 @@ async def admin_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(f"معیار: {_label}\n\n{_ask} رو بفرست.\nبرای لغو بنویس «لغو».", reply_markup=CANCEL_KB)
     elif act == "qz":
         await _quiz_admin_cb(q, context, parts)
+    elif act == "x2":
+        global BUY_X2
+        BUY_X2 = not BUY_X2
+        await pool.execute(
+            "INSERT INTO bot_settings (key, value) VALUES ('buy_x2', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            "1" if BUY_X2 else "0")
+        await q.edit_message_text(admin_menu_text(), reply_markup=admin_menu_kb(q.from_user.id))
     elif act == "toggle":
         BOT_ENABLED = not BOT_ENABLED
         await pool.execute(
@@ -40169,6 +40462,13 @@ BUY_PACKAGES = [
     (1_000_000_000, 860_000, "۱ میلیارد"),
 ]
 BUY_MAX_PENDING = 3
+BUY_X2 = False              # «خرید پول بازی 2x» (از پنل پشتیبانی روشن/خاموش میشه)
+BUY_X2_HOLD = 3600          # پیشنهادی که کاربر انتخاب کرده تا یک ساعت همون می‌مونه
+
+
+def buy_offer(amount: int, title: str) -> tuple[int, str]:
+    """مقدار و عنوان بسته با درنظر گرفتن 2x (قیمت تغییر نمی‌کنه)."""
+    return (amount * 2, f"{title} ×۲") if BUY_X2 else (amount, title)
 PURCHASE_MSGS: dict[int, list[tuple[int, int]]] = {}   # order_id -> پیام‌هایی که برای پشتیبان‌ها رفته
 
 
@@ -40320,7 +40620,10 @@ async def _buypk_admin_input(update, context, st) -> bool:
 def buy_menu_view():
     lines = [f"{MONEY_CE} <b>خرید پول بازی</b>", "", "یکی از بسته‌ها رو انتخاب کن 👇", ""]
     rows = []
+    if BUY_X2:
+        lines[2:2] = ["🔥 <b>فعلاً با خرید هر بسته ۲ برابر پول می‌گیری!</b>", ""]
     for i, (amount, price, title) in enumerate(BUY_PACKAGES):
+        amount, title = buy_offer(amount, title)
         lines.append(f"{TROPHY_CE if i == len(BUY_PACKAGES) - 1 else '💎'} <b>{title}</b> پول بازی ← <b>{price:,} تومن</b>")
         rows.append([btn(f"{title} پول بازی • {price:,} تومن", "success" if i == len(BUY_PACKAGES) - 1 else "primary", icon=EID_MONEY, callback_data=f"bu:pk:{i}")])
     lines.append("\n🔥 هرچی بسته بزرگ‌تر، ارزون‌تر!")
@@ -40354,8 +40657,10 @@ async def buy_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             amount, price, title = BUY_PACKAGES[i]
         except (IndexError, ValueError):
             return
+        amount, title = buy_offer(amount, title)
         context.user_data["buy_wait"] = i
         context.user_data["buy_wait_pkg"] = (amount, price, title)
+        context.user_data["buy_wait_at"] = time.time()
         text = (f"{MONEY_CE} <b>خرید {title} پول بازی</b>\n\n"
                 f"💳 مبلغ قابل پرداخت: <b>{price:,} تومن</b>\n\n"
                 f"لطفاً مبلغ رو به این شماره کارت واریز کن:\n<code>{BUY_CARD}</code>\n"
@@ -40378,7 +40683,12 @@ async def buy_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
     if not msg.photo:
         await msg.reply_text("📸 لطفاً رسید رو به‌صورت عکس بفرست (یا از دکمه‌ی انصراف استفاده کن).")
         return True
-    amount, price, title = context.user_data.get("buy_wait_pkg") or BUY_PACKAGES[min(i, len(BUY_PACKAGES) - 1)]
+    held = context.user_data.get("buy_wait_pkg")
+    if held and time.time() - context.user_data.get("buy_wait_at", 0) <= BUY_X2_HOLD:
+        amount, price, title = held
+    else:
+        amount, price, title = BUY_PACKAGES[min(i, len(BUY_PACKAGES) - 1)]
+        amount, title = buy_offer(amount, title)
     await upsert_user(user.id, user.full_name)
     pend = await pool.fetchval("SELECT count(*) FROM purchases WHERE user_id = $1 AND status = 'pending'", user.id)
     if pend >= BUY_MAX_PENDING:
@@ -41477,6 +41787,212 @@ async def fastfood_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text
     return True
 
 
+async def _ff_act(c, uid: int, d: dict, act: str, p: list, now: float):
+    """یک اکشن فست فودی (مشترک ربات و مینی‌اپ). داخل تراکنش و با ردیف قفل‌شده."""
+    toast, alert, view, vi = None, False, "p", 0
+    un0 = _ff_unlocked(d)
+    if act == "k":                                   # بخش پخت و پز
+        view = "k"
+    elif act == "x":                                 # انتخاب غذا برای یه سرخ کن خالی
+        i = int(p[3])
+        if i >= len(d["fr"]):
+            toast, alert, view = "این سرخ کن هنوز خریده نشده.", True, "k"
+        elif d["fr"][i]["f"]:
+            toast, alert, view = "این سرخ کن مشغوله.", True, "k"
+        else:
+            view, vi = "x", i
+    elif act == "c":                                 # شروع پخت تو سرخ کن i
+        i, k = int(p[3]), p[4]
+        view = "k"
+        if i >= len(d["fr"]) or d["fr"][i]["f"]:
+            toast, alert = "این سرخ کن خالی نیست.", True
+        elif k not in FF_FOODS or k not in _ff_unlocked(d):
+            toast, alert = "این غذا هنوز باز نشده.", True
+        else:
+            cost = FF_FOODS[k][3]
+            ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", cost, uid)
+            if ok is None:
+                toast, alert = f"پخت {FF_FOODS[k][0]} {cost:,} تومنه؛ پول جیبت کافی نیست.", True
+                view, vi = "x", i
+            else:
+                d["fr"][i] = {"f": k, "at": now}
+                toast = f"🍳 شروع شد؛ {FF_FOODS[k][6]} دقیقه دیگه آماده میشه"
+    elif act == "w":                                 # هنوز آماده نیست
+        i = int(p[3]); view = "k"
+        if i < len(d["fr"]) and d["fr"][i]["f"]:
+            left = _ff_left(d["fr"][i], now)
+            toast = f"⏳ {_ff_mmss(left)} دیگه آماده میشه" if left else "✅ آماده‌ست؛ دوباره بزن."
+    elif act == "t":                                 # برداشت (میره رو بشقاب)
+        i = int(p[3]); view = "k"
+        s = d["fr"][i] if i < len(d["fr"]) else None
+        if not s or not s["f"]:
+            toast, alert = "چیزی تو این سرخ کن نیست.", True
+        elif _ff_burnt(s, now):
+            toast, alert = "🔥 این غذا سوخته؛ باید بندازیش تو سطل زباله.", True
+        elif _ff_left(s, now) > 0:
+            toast, alert = f"⏳ {_ff_mmss(_ff_left(s, now))} دیگه آماده میشه", True
+        elif _ff_plate_used(d) >= int(d["pl"]):
+            toast, alert = "🍽 بشقاب‌ها پره! اول سفارش تحویل بده یا بشقاب بخر.", True
+        else:
+            k = s["f"]
+            d["stock"][k] = int(d["stock"].get(k, 0)) + 1
+            d["fr"][i] = {"f": "", "at": 0}
+            toast = f"✅ {FF_FOODS[k][0]} رفت رو بشقاب ({_ff_plate_used(d)}/{d['pl']})"
+    elif act == "j":                                 # سطل زباله
+        i = int(p[3]); view = "k"
+        s = d["fr"][i] if i < len(d["fr"]) else None
+        if s and _ff_burnt(s, now):
+            d["fr"][i] = {"f": "", "at": 0}
+            toast = "🗑 غذای سوخته انداخته شد."
+        else:
+            toast, alert = "این سرخ کن غذای سوخته‌ای نداره.", True
+    elif act == "i":                                 # بشقاب
+        view = "k"
+        i = int(p[3])
+        plated = [k for k in FF_FOODS for _ in range(int(d["stock"].get(k, 0)))]
+        toast = f"🍽 {FF_FOODS[plated[i]][0]}" if i < len(plated) else "🍽 بشقاب خالیه."
+    elif act == "z":                                 # خرید بشقاب
+        i = int(p[3]); view = "k"
+        if i < int(d["pl"]):
+            toast, alert = "این بشقاب رو داری.", True
+        elif i != int(d["pl"]) or i >= FF_PLATE_MAX:
+            toast, alert = f"بشقاب‌ها به ترتیب خریده میشن؛ اول بشقاب {int(d['pl']) + 1} رو بخر.", True
+        else:
+            ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", FF_PLATE_COST, uid)
+            if ok is None:
+                toast, alert = f"بشقاب {FF_PLATE_COST:,} تومنه؛ پول جیبت کافی نیست.", True
+            else:
+                d["pl"] = int(d["pl"]) + 1
+                toast = f"🍽 بشقاب {i + 1} مال توئه! ({d['pl']}/{FF_PLATE_MAX})"
+    elif act == "y":                                 # خرید سرخ کن
+        i = int(p[3]); view = "k"
+        if i < len(d["fr"]):
+            toast, alert = "این سرخ کن رو داری.", True
+        elif i != len(d["fr"]) or i >= FF_FRYER_COUNT:
+            toast, alert = f"سرخ کن‌ها به ترتیب خریده میشن؛ اول سرخ کن {len(d['fr']) + 1} رو بخر.", True
+        else:
+            ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", FF_FRYER_COST, uid)
+            if ok is None:
+                toast, alert = f"سرخ کن {FF_FRYER_COST:,} تومنه؛ پول جیبت کافی نیست.", True
+            else:
+                d["fr"].append({"f": "", "at": 0})
+                toast = f"🍳 سرخ کن {i + 1} مال توئه!"
+    elif act == "o":
+        view = "o"
+    elif act == "v":                                 # صفحه‌ی یه سفارش
+        view, vi = "v", p[3]
+    elif act in ("s", "a"):                          # تحویل سفارش
+        view = "o"
+        got = n = 0
+        for o in list(d["orders"]):
+            if act == "s" and str(o["id"]) != p[3]:
+                continue
+            if _ff_missing(d, o):
+                if act == "s":
+                    toast, alert = "کم داری: " + "، ".join(_ff_missing(d, o)), True
+                    view, vi = "v", p[3]
+                continue
+            got += _ff_serve(d, o); n += 1
+        if n:
+            await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", got, uid)
+            toast = f"💰 {n} سفارش تحویل شد: +{got:,} تومن"
+            _ff_orders(d, now)                       # اگه غذای جدیدی باز شد، مشتری‌هاش همین الان میان
+            new = [x for x in _ff_unlocked(d) if x not in un0]
+            if new:
+                toast += "\n🔓 باز شد: " + "، ".join(_ffname(x) for x in new)
+                alert = True
+        elif toast is None:
+            toast, alert = ("این سفارش دیگه نیست." if act == "s" else "هیچ سفارشی آماده‌ی تحویل نیست."), True
+    elif act == "f":
+        view = "f"
+    elif act == "b":                                 # برداشتن از یخچال (رایگان)
+        view = "f"
+        k = p[3]
+        if k not in FF_FRIDGE:
+            toast, alert = "آیتم نامعتبره.", True
+        elif _ff_fridge_used(d) >= FF_FRIDGE_CAP:
+            toast, alert = f"ظرفیت یخچال پره؛ حداکثر {FF_FRIDGE_CAP} تا نوشیدنی و سس.", True
+        else:
+            d["stock"][k] = int(d["stock"].get(k, 0)) + 1
+            toast = f"✅ {FF_FRIDGE[k][0]} برداشتی (رایگان)"
+    elif act != "p":
+        return None
+    return toast, alert, view, vi
+
+
+def _ff_state(d: dict, now: float) -> dict:
+    un = _ff_unlocked(d)
+    fr = []
+    for x in d["fr"]:
+        k = x["f"]
+        if not k:
+            fr.append({"f": ""})
+            continue
+        fr.append({"f": k, "left": _ff_left(x, now), "total": FF_FOODS[k][6] * 60, "burnt": _ff_burnt(x, now),
+                   "burnIn": max(0, int(float(x["at"]) + FF_FOODS[k][6] * 60 + FF_BURN_AFTER - now))})
+    items = {k: {"name": v[0], "emoji": v[2]} for k, v in list(FF_FOODS.items()) + list(FF_FRIDGE.items())}
+    foods = []
+    for k, v in FF_FOODS.items():
+        prev, need = FF_UNLOCK.get(k, ("", 0))
+        foods.append({"k": k, "cost": v[3], "min": v[6], "open": k in un, "need": need, "prev": prev,
+                      "done": int(d["sold"].get(prev, 0))})
+    return {"built": True, "fr": fr, "frMax": FF_FRYER_COUNT, "frCost": FF_FRYER_COST, "pl": int(d["pl"]),
+            "plMax": FF_PLATE_MAX, "plCost": FF_PLATE_COST, "stock": d["stock"], "items": items, "foods": foods,
+            "fridge": list(FF_FRIDGE), "fridgeCap": FF_FRIDGE_CAP, "next": int(FF_CYCLE - now % FF_CYCLE),
+            "orders": [{"id": o["id"], "total": _ff_total(o), "l": [[k, q] for k, q, _u in o["l"]],
+                        "ok": not _ff_missing(d, o)} for o in d["orders"]]}
+
+
+async def _g_myself_ff(qs, user):
+    uid, now = int(user["id"]), time.time()
+    async with pool.acquire() as c:
+        async with c.transaction():
+            d = await _ff_get(c, uid, lock=True)
+            if d is None:
+                return _j({"built": False, "cost": FF_BUILD_COST, "level": FF_MIN_LEVEL})
+            _ff_sync(d, now)
+            await _ff_save(c, uid, d)
+    return _j(_ff_state(d, now))
+
+
+async def _g_myself_ff_img(qs, user):
+    f = FF_VIMG.get(str(qs.get("v") or "p"))
+    if not f or not f.exists():
+        return 404, "text/plain", b"not found", {}
+    return 200, "image/jpeg", f.read_bytes(), {"Cache-Control": "private, max-age=3600"}
+
+
+async def _p_myself_ff(b, user):
+    uid, now = int(user["id"]), time.time()
+    act = str(b.get("act") or "")
+    if act not in ("build", "c", "t", "j", "z", "y", "s", "a", "b"):
+        raise _ApiError("کار نامعتبره")
+    i = _int(b.get("i"), 0, 0, 10**9)
+    k = str(b.get("k") or "")
+    if act == "build" and await _cafe_level(uid) < FF_MIN_LEVEL:
+        raise _ApiError(f"فست فودی فقط برای لول {FF_MIN_LEVEL} به بالاست")
+    async with pool.acquire() as c:
+        async with c.transaction():
+            d = await _ff_get(c, uid, lock=True)
+            if act == "build":
+                if d is not None:
+                    raise _ApiError("فست فودیت از قبل ساخته شده")
+                ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", FF_BUILD_COST, uid)
+                if ok is None:
+                    raise _ApiError(f"ساختش {FF_BUILD_COST:,} تومنه؛ پول جیبت کافی نیست")
+                d = _ff_new()
+                _ff_sync(d, now)
+                await c.execute("INSERT INTO fastfood(user_id, d, created) VALUES($1,$2,$3)", uid, json.dumps(d, ensure_ascii=False), now)
+                msg, bad = "🍔 فست فودیت ساخته شد!", False
+            else:
+                if d is None:
+                    raise _ApiError("اول فست فودی بساز")
+                _ff_sync(d, now)
+                msg, bad, _v, _i = await _ff_act(c, uid, d, act, ["ff", act, uid, k if act == "b" else str(i), k], now)
+                await _ff_save(c, uid, d)
+    return _j({"message": msg or "", "bad": bool(bad), "state": _ff_state(d, now)})
+
+
 async def fastfood_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     p = q.data.split(":")
@@ -41514,134 +42030,10 @@ async def fastfood_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 if d is None:
                     await q.answer("اول باید فست فودی بسازی؛ بنویس «فست فودی».", show_alert=True); return
                 _ff_sync(d, now)
-                toast, alert, view, vi = None, False, "p", 0
-                un0 = _ff_unlocked(d)
-                if act == "k":                                   # بخش پخت و پز
-                    view = "k"
-                elif act == "x":                                 # انتخاب غذا برای یه سرخ کن خالی
-                    i = int(p[3])
-                    if i >= len(d["fr"]):
-                        toast, alert, view = "این سرخ کن هنوز خریده نشده.", True, "k"
-                    elif d["fr"][i]["f"]:
-                        toast, alert, view = "این سرخ کن مشغوله.", True, "k"
-                    else:
-                        view, vi = "x", i
-                elif act == "c":                                 # شروع پخت تو سرخ کن i
-                    i, k = int(p[3]), p[4]
-                    view = "k"
-                    if i >= len(d["fr"]) or d["fr"][i]["f"]:
-                        toast, alert = "این سرخ کن خالی نیست.", True
-                    elif k not in FF_FOODS or k not in _ff_unlocked(d):
-                        toast, alert = "این غذا هنوز باز نشده.", True
-                    else:
-                        cost = FF_FOODS[k][3]
-                        ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", cost, uid)
-                        if ok is None:
-                            toast, alert = f"پخت {FF_FOODS[k][0]} {cost:,} تومنه؛ پول جیبت کافی نیست.", True
-                            view, vi = "x", i
-                        else:
-                            d["fr"][i] = {"f": k, "at": now}
-                            toast = f"🍳 شروع شد؛ {FF_FOODS[k][6]} دقیقه دیگه آماده میشه"
-                elif act == "w":                                 # هنوز آماده نیست
-                    i = int(p[3]); view = "k"
-                    if i < len(d["fr"]) and d["fr"][i]["f"]:
-                        left = _ff_left(d["fr"][i], now)
-                        toast = f"⏳ {_ff_mmss(left)} دیگه آماده میشه" if left else "✅ آماده‌ست؛ دوباره بزن."
-                elif act == "t":                                 # برداشت (میره رو بشقاب)
-                    i = int(p[3]); view = "k"
-                    s = d["fr"][i] if i < len(d["fr"]) else None
-                    if not s or not s["f"]:
-                        toast, alert = "چیزی تو این سرخ کن نیست.", True
-                    elif _ff_burnt(s, now):
-                        toast, alert = "🔥 این غذا سوخته؛ باید بندازیش تو سطل زباله.", True
-                    elif _ff_left(s, now) > 0:
-                        toast, alert = f"⏳ {_ff_mmss(_ff_left(s, now))} دیگه آماده میشه", True
-                    elif _ff_plate_used(d) >= int(d["pl"]):
-                        toast, alert = "🍽 بشقاب‌ها پره! اول سفارش تحویل بده یا بشقاب بخر.", True
-                    else:
-                        k = s["f"]
-                        d["stock"][k] = int(d["stock"].get(k, 0)) + 1
-                        d["fr"][i] = {"f": "", "at": 0}
-                        toast = f"✅ {FF_FOODS[k][0]} رفت رو بشقاب ({_ff_plate_used(d)}/{d['pl']})"
-                elif act == "j":                                 # سطل زباله
-                    i = int(p[3]); view = "k"
-                    s = d["fr"][i] if i < len(d["fr"]) else None
-                    if s and _ff_burnt(s, now):
-                        d["fr"][i] = {"f": "", "at": 0}
-                        toast = "🗑 غذای سوخته انداخته شد."
-                    else:
-                        toast, alert = "این سرخ کن غذای سوخته‌ای نداره.", True
-                elif act == "i":                                 # بشقاب
-                    view = "k"
-                    i = int(p[3])
-                    plated = [k for k in FF_FOODS for _ in range(int(d["stock"].get(k, 0)))]
-                    toast = f"🍽 {FF_FOODS[plated[i]][0]}" if i < len(plated) else "🍽 بشقاب خالیه."
-                elif act == "z":                                 # خرید بشقاب
-                    i = int(p[3]); view = "k"
-                    if i < int(d["pl"]):
-                        toast, alert = "این بشقاب رو داری.", True
-                    elif i != int(d["pl"]) or i >= FF_PLATE_MAX:
-                        toast, alert = f"بشقاب‌ها به ترتیب خریده میشن؛ اول بشقاب {int(d['pl']) + 1} رو بخر.", True
-                    else:
-                        ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", FF_PLATE_COST, uid)
-                        if ok is None:
-                            toast, alert = f"بشقاب {FF_PLATE_COST:,} تومنه؛ پول جیبت کافی نیست.", True
-                        else:
-                            d["pl"] = int(d["pl"]) + 1
-                            toast = f"🍽 بشقاب {i + 1} مال توئه! ({d['pl']}/{FF_PLATE_MAX})"
-                elif act == "y":                                 # خرید سرخ کن
-                    i = int(p[3]); view = "k"
-                    if i < len(d["fr"]):
-                        toast, alert = "این سرخ کن رو داری.", True
-                    elif i != len(d["fr"]) or i >= FF_FRYER_COUNT:
-                        toast, alert = f"سرخ کن‌ها به ترتیب خریده میشن؛ اول سرخ کن {len(d['fr']) + 1} رو بخر.", True
-                    else:
-                        ok = await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING balance", FF_FRYER_COST, uid)
-                        if ok is None:
-                            toast, alert = f"سرخ کن {FF_FRYER_COST:,} تومنه؛ پول جیبت کافی نیست.", True
-                        else:
-                            d["fr"].append({"f": "", "at": 0})
-                            toast = f"🍳 سرخ کن {i + 1} مال توئه!"
-                elif act == "o":
-                    view = "o"
-                elif act == "v":                                 # صفحه‌ی یه سفارش
-                    view, vi = "v", p[3]
-                elif act in ("s", "a"):                          # تحویل سفارش
-                    view = "o"
-                    got = n = 0
-                    for o in list(d["orders"]):
-                        if act == "s" and str(o["id"]) != p[3]:
-                            continue
-                        if _ff_missing(d, o):
-                            if act == "s":
-                                toast, alert = "کم داری: " + "، ".join(_ff_missing(d, o)), True
-                                view, vi = "v", p[3]
-                            continue
-                        got += _ff_serve(d, o); n += 1
-                    if n:
-                        await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", got, uid)
-                        toast = f"💰 {n} سفارش تحویل شد: +{got:,} تومن"
-                        _ff_orders(d, now)                       # اگه غذای جدیدی باز شد، مشتری‌هاش همین الان میان
-                        new = [x for x in _ff_unlocked(d) if x not in un0]
-                        if new:
-                            toast += "\n🔓 باز شد: " + "، ".join(_ffname(x) for x in new)
-                            alert = True
-                    elif toast is None:
-                        toast, alert = ("این سفارش دیگه نیست." if act == "s" else "هیچ سفارشی آماده‌ی تحویل نیست."), True
-                elif act == "f":
-                    view = "f"
-                elif act == "b":                                 # برداشتن از یخچال (رایگان)
-                    view = "f"
-                    k = p[3]
-                    if k not in FF_FRIDGE:
-                        toast, alert = "آیتم نامعتبره.", True
-                    elif _ff_fridge_used(d) >= FF_FRIDGE_CAP:
-                        toast, alert = f"ظرفیت یخچال پره؛ حداکثر {FF_FRIDGE_CAP} تا نوشیدنی و سس.", True
-                    else:
-                        d["stock"][k] = int(d["stock"].get(k, 0)) + 1
-                        toast = f"✅ {FF_FRIDGE[k][0]} برداشتی (رایگان)"
-                elif act != "p":
+                res = await _ff_act(c, uid, d, act, p, now)
+                if res is None:
                     await q.answer(); return
+                toast, alert, view, vi = res
                 await _ff_save(c, uid, d)
         await q.answer((toast or "")[:190], show_alert=alert)
         if view == "o":
