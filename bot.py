@@ -74,6 +74,8 @@ if os.environ.get("DIAG") == "1":
             time.sleep(5)
 
 import asyncpg
+import bridge
+import bridge_db
 import math
 from io import BytesIO
 from pathlib import Path
@@ -22448,6 +22450,8 @@ async def purchase_cancel_text(update: Update, context: ContextTypes.DEFAULT_TYP
 async def on_private_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """تو پی‌وی ربات هم «خودم» کار می‌کنه."""
     msg = update.effective_message
+    if await bridge.custom_ban_duration_message(update, context):
+        return
     if await purchase_cancel_text(update, context):
         return
     if await jagsal_private_custom(update, context):
@@ -44312,6 +44316,11 @@ def main():
         log.warning("concurrent_updates not supported", exc_info=True)
     app = _builder.build()
     app.add_handler(TypeHandler(Update, gate), group=-1)
+    # روباهیو وصل شو (باید قبل از هندلر متن گروه ثبت بشه)
+    bridge_db.init_db()
+    bridge.ADMIN_IDS = ADMIN_IDS
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.ChatType.GROUPS & filters.Regex(bridge._TRIGGER_RE), bridge.handle_text))
+    bridge.register(app)
     # دستور فارسی با CommandHandler ثبت نمیشه؛ باید قبل از هندلرهای متن باشه
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(SERVER_CAL_RE), server_calendar_cmd))
     app.add_handler(CallbackQueryHandler(self_panel_cb, pattern=r"^sp:(home|bank|robbery|cars|powers|hand|casino|settings|gender|guide|guide2|transfer|special|lang|lang_en|lang_ru|lang_fa):\d+$"))
