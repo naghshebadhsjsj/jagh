@@ -44190,6 +44190,26 @@ async def railway_trial_info() -> tuple[int, float] | None:
     return int(c["trialDaysRemaining"]), float(c["remainingUsageCreditBalance"])
 
 
+async def server_account_lines() -> str:
+    """ایمیل اکانت Railway (از API) و GitHub (از Variables)."""
+    import html
+    rail = os.environ.get("SERVER_EMAIL", "").strip()
+    token = os.environ.get("SERVER_API_TOKEN", "").strip()
+    if not rail and token:
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=15) as client:
+                r = await client.post("https://backboard.railway.com/graphql/v2",
+                                      headers={"Authorization": f"Bearer {token}"},
+                                      json={"query": "query { me { email } }"})
+            rail = r.json()["data"]["me"]["email"]
+        except Exception:
+            log.warning("railway email failed", exc_info=True)
+    git = os.environ.get("GITHUB_EMAIL", "").strip()
+    return (f"\n\n📧 Railway: <code>{html.escape(rail or 'ثبت نشده')}</code>"
+            f"\n🐙 GitHub: <code>{html.escape(git or 'ثبت نشده')}</code>")
+
+
 def server_calendar_text(start_iso: str, days: int, today) -> str:
     import datetime as _dt
     start = _dt.date.fromisoformat(start_iso)
@@ -44220,6 +44240,8 @@ async def server_calendar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     args = (msg.text or "").translate(_DIG).split()[1:]
     today = _tehran_now().date()
+    # ایمیل‌ها فقط برای صاحب ربات
+    accounts = await server_account_lines() if uid in OWNER_IDS or uid in ADMIN_IDS else ""
     help_txt = ("برای ثبت یا تمدید:\n<code>/تقویم 30</code> (از امروز، ۳۰ روز)\n"
                 "<code>/تقویم 1405/10/01 30</code> (از تاریخ دلخواه)")
     if args:
@@ -44255,14 +44277,14 @@ async def server_calendar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE
             total = max(30, left)   # Trial سی‌روزه‌ست
             start = today - _dt.timedelta(days=total - left)
             text = server_calendar_text(start.isoformat(), total, today)
-            await msg.reply_text(text + f"\n💵 اعتبار مصرف: <b>${credit:.2f}</b>\n<i>خونده‌شده از Railway</i>", parse_mode="HTML")
+            await msg.reply_text(text + f"\n💵 اعتبار مصرف: <b>${credit:.2f}</b>\n<i>خونده‌شده از Railway</i>" + accounts, parse_mode="HTML")
             return
     raw = await pool.fetchval("SELECT value FROM bot_settings WHERE key = 'server_calendar'")
     if not raw:
-        await msg.reply_text("🗓 هنوز تاریخ سرور ثبت نشده.\n\n" + help_txt, parse_mode="HTML")
+        await msg.reply_text("🗓 هنوز تاریخ سرور ثبت نشده.\n\n" + help_txt + accounts, parse_mode="HTML")
         return
     cal = json.loads(raw)
-    await msg.reply_text(server_calendar_text(cal["start"], int(cal["days"]), today), parse_mode="HTML")
+    await msg.reply_text(server_calendar_text(cal["start"], int(cal["days"]), today) + accounts, parse_mode="HTML")
 
 
 def main():
