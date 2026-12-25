@@ -8374,6 +8374,7 @@ async def startup(app: Application):
         app.bot_data["exchange_task"] = asyncio.create_task(exchange_loop())
         app.bot_data["backup_task"] = asyncio.create_task(backup_loop())
         app.bot_data["act_task"] = asyncio.create_task(act_loop())
+        app.bot_data["server_alert_task"] = asyncio.create_task(server_alert_loop(app))
         try:
             from telegram import MenuButtonDefault, MenuButtonWebApp
             await app.bot.delete_my_commands(scope=BotCommandScopeAllPrivateChats())
@@ -40688,6 +40689,85 @@ def buy_menu_view():
     return B("\n".join(lines)), InlineKeyboardMarkup(rows)
 
 
+# ───────── خرید پول بازی با استارز تلگرام ─────────
+# STAR_TOMAN = هر ۱ استارز چند تومن حساب بشه (پیش‌فرض پایین؛ Variables هم میشه).
+STAR_TOMAN_DEFAULT = 5000   # هر ۱ استارز چند تومن حساب بشه؛ برای تغییر نرخ همین عدد رو عوض کن
+
+
+def star_price(price_toman: int) -> int:
+    try:
+        rate = int(os.environ.get("STAR_TOMAN", "").strip() or STAR_TOMAN_DEFAULT)
+    except ValueError:
+        return 0
+    return max(1, -(-int(price_toman) // rate)) if rate > 0 else 0
+
+
+def _star_offer(i: int):
+    """(مقدار، عنوان، استارز) بسته‌ی i با قیمت فعلی؛ None اگه در دسترس نیست."""
+    if not 0 <= i < len(BUY_PACKAGES):
+        return None
+    amount, price, title = BUY_PACKAGES[i]
+    amount, title = buy_offer(amount, title)
+    stars = star_price(price)
+    return (amount, title, stars) if stars else None
+
+
+async def star_send_invoice(chat_id: int, uid: int, i: int):
+    offer = _star_offer(i)
+    if not offer:
+        return
+    amount, title, stars = offer
+    await tg_api("sendInvoice", chat_id=chat_id, title=f"{title} پول بازی"[:32],
+                 description=f"{amount:,} پول بازی؛ بلافاصله بعد از پرداخت به حسابت اضافه میشه.",
+                 payload=f"money:{i}:{amount}:{stars}:{uid}", currency="XTR",
+                 prices=[{"label": "پول بازی", "amount": stars}])
+
+
+async def star_precheckout(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.pre_checkout_query
+    if not (q.invoice_payload or "").startswith("money:"):
+        return
+    try:
+        i, amount, stars, uid = (int(x) for x in q.invoice_payload.split(":")[1:])
+        offer = _star_offer(i)
+        ok = (q.currency == "XTR" and uid == q.from_user.id and offer is not None
+              and offer[0] == amount and offer[2] == stars == q.total_amount)
+    except ValueError:
+        ok = False
+    await q.answer(ok=ok, error_message=None if ok else "این فاکتور قدیمی شده؛ دوباره از /buy بسته رو انتخاب کن.")
+    raise ApplicationHandlerStop
+
+
+async def star_paid(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg, user = update.effective_message, update.effective_user
+    p = msg.successful_payment if msg else None
+    if not p or not (p.invoice_payload or "").startswith("money:"):
+        return
+    amount = int(p.invoice_payload.split(":")[2])
+    await upsert_user(user.id, user.full_name)
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await c.execute("CREATE TABLE IF NOT EXISTS stars_purchases (charge_id TEXT PRIMARY KEY, user_id BIGINT NOT NULL, "
+                            "amount BIGINT NOT NULL, stars INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
+            fresh = await c.fetchval("INSERT INTO stars_purchases VALUES ($1,$2,$3,$4,$5) ON CONFLICT (charge_id) DO NOTHING RETURNING 1",
+                                     p.telegram_payment_charge_id, user.id, amount, int(p.total_amount), time.time())
+            if fresh:
+                await c.execute("UPDATE users SET balance = balance + $1::bigint WHERE user_id = $2::bigint", amount, user.id)
+    if fresh:
+        await msg.reply_text(f"✅ پرداخت موفق بود!\n+{amount:,} پول بازی به حسابت اضافه شد.")
+        for admin in OWNER_IDS:
+            try:
+                await context.bot.send_message(admin, f"⭐ خرید با استارز: {user.full_name} ({user.id})\n"
+                                                      f"{p.total_amount:,} استارز ← {amount:,} پول بازی")
+            except Exception:
+                log.warning("stars purchase notify failed", exc_info=True)
+    raise ApplicationHandlerStop
+
+
+async def paysupport_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text("اگه با استارز پرداخت کردی و مشکلی پیش اومده، به پشتیبانی ربات پیام بده و تاریخ و تعداد استارز رو بگو.")
+
+
 async def buy_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     parts = q.data.split(":")
@@ -40708,6 +40788,12 @@ async def buy_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("buy_wait", None)
         await edit_html(q, B("❌ خرید پول بازی لغو شد."),
                         InlineKeyboardMarkup([[btn("برگشت به خرید", "primary", icon=EID_BACK, callback_data="bu:menu")]]))
+    elif act == "st":
+        try:
+            await star_send_invoice(q.message.chat_id, q.from_user.id, int(parts[2]))
+        except Exception:
+            log.warning("stars invoice failed", exc_info=True)
+            await q.message.reply_text("ساخت فاکتور استارز ناموفق بود؛ دوباره امتحان کن.")
     elif act == "pk":
         try:
             i = int(parts[2])
@@ -40728,6 +40814,10 @@ async def buy_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [btn("❌ انصراف", "danger", callback_data="bu:cancel")],
             [btn("برگشت", "primary", icon=EID_BACK, callback_data="bu:menu")],
         ])
+        if star_price(price):
+            text += f"\n\n⭐ یا همین الان با <b>{star_price(price):,} استارز</b> بخر (بدون رسید، خودکار)."
+            kb = InlineKeyboardMarkup([[btn(f"پرداخت با {star_price(price):,} استارز ⭐", "success", callback_data=f"bu:st:{i}")],
+                                       *kb.inline_keyboard])
         await edit_html(q, text, kb)
 
 
@@ -43708,6 +43798,59 @@ async def do_backup(bot, reason: str = "auto") -> int:
     return sent
 
 
+# ───────── هشدار سرور ─────────
+SERVER_ALERT_DAYS = 3        # وقتی این تعداد روز یا کمتر مونده
+SERVER_ALERT_CREDIT = 0.5    # یا اعتبار دلاری به این عدد یا کمتر رسیده
+
+
+async def server_alert_reasons() -> list[str]:
+    import datetime as _dt
+    try:
+        info = await railway_trial_info()
+    except Exception:
+        log.warning("server alert: railway api failed", exc_info=True)
+        info = None
+    reasons = []
+    if info and info[0] > 0:
+        left, credit = info
+        if credit <= SERVER_ALERT_CREDIT:
+            reasons.append(f"💵 اعتبار مصرف فقط ${credit:.2f} مونده")
+    else:   # API در دسترس نیست: تاریخ دستی /تقویم
+        raw = await pool.fetchval("SELECT value FROM bot_settings WHERE key = 'server_calendar'")
+        if not raw:
+            return []
+        cal = json.loads(raw)
+        end = _dt.date.fromisoformat(cal["start"]) + _dt.timedelta(days=int(cal["days"]))
+        left = max(0, (end - _tehran_now().date()).days)
+    if left <= SERVER_ALERT_DAYS:
+        reasons.append(f"⏳ فقط {_fa_num(left)} روز از سرور مونده")
+    return reasons
+
+
+async def server_alert_loop(app):
+    """هر ۶ ساعت چک می‌کنه؛ روزی حداکثر یه بار به صاحب ربات خبر میده."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            reasons = await server_alert_reasons()
+            today = _tehran_now().date().isoformat()
+            last = await pool.fetchval("SELECT value FROM bot_settings WHERE key = 'server_alert_day'")
+            if reasons and last != today:
+                text = "🚨 هشدار سرور\n\n" + "\n".join(reasons) + "\n\nبکاپ بگیر (/backup) و سرور رو تمدید یا عوض کن."
+                sent = False
+                for uid in OWNER_IDS:
+                    try:
+                        await app.bot.send_message(uid, text)
+                        sent = True
+                    except Exception:
+                        log.warning("server alert send failed", exc_info=True)
+                if sent:
+                    await pool.execute("INSERT INTO bot_settings (key, value) VALUES ('server_alert_day', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", today)
+        except Exception:
+            log.exception("server alert loop error")
+        await asyncio.sleep(6 * 3600)
+
+
 async def backup_loop():
     await asyncio.sleep(900)   # بعد از روشن شدن ۱۵ دقیقه صبر کن (فشار موقع بالا اومدنِ ربات نیاد)
     while True:
@@ -44412,7 +44555,7 @@ def main():
     app.add_handler(CallbackQueryHandler(duel_subject_cb, pattern=r"^dus:\d+:\d+:\w+$"))
     app.add_handler(CallbackQueryHandler(dq_answer, pattern=r"^dq:\d+:\d+:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(referral_cb, pattern=r"^rf:open$"))
-    app.add_handler(CallbackQueryHandler(buy_cb, pattern=r"^bu:(home|menu|cancel|pk:\d+)$"))
+    app.add_handler(CallbackQueryHandler(buy_cb, pattern=r"^bu:(home|menu|cancel|pk:\d+|st:\d+)$"))
     app.add_handler(CallbackQueryHandler(purchase_review_cb, pattern=r"^bp:(ok|no):\d+$"))
     app.add_handler(CommandHandler("app", app_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("miniapp", app_cmd, filters=filters.ChatType.PRIVATE))
@@ -44426,6 +44569,9 @@ def main():
     app.add_handler(CallbackQueryHandler(userbot_cb, pattern=r"^ub:"))
     app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^ad:"))
     from telegram.ext import PreCheckoutQueryHandler
+    app.add_handler(PreCheckoutQueryHandler(star_precheckout), group=-7)
+    app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, star_paid), group=-7)
+    app.add_handler(CommandHandler("paysupport", paysupport_cmd, filters=filters.ChatType.PRIVATE))
     app.add_handler(PreCheckoutQueryHandler(gw_precheckout))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, gw_paid))
     app.add_handler(CallbackQueryHandler(task_cb, pattern=r"^tk:"))
