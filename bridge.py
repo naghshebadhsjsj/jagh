@@ -4,13 +4,13 @@
 
 1) کاربر تو گپ A می‌نویسه «جینگو مولتیورس» → پیام «دارم شما رو به اولین گپی که در رو باز کنه وصل می‌کنم»
    با دکمه‌ی «لغو جستجو»؛ به همه‌ی گپ‌های دیگه‌ی ربات پیام دعوت با دکمه‌ی «بله، در رو باز کن» میره.
-2) اولین گپی که دکمه رو بزنه به A وصل می‌شه. به هر دو گپ خبر میره: «۳۰ دقیقه فرصت گفت و گو دارید»
+2) اولین گپی که دکمه رو بزنه به A وصل می‌شه. به هر دو گپ خبر میره: «۱۱ دقیقه فرصت گفت و گو دارید»
    با دکمه‌های «گزارش» (فقط کسایی که توی اون گفت و گو هستن) و «پایان گفت و گو» (فقط ادمین‌های همون گپ).
-3) تا وقتی وصلن فقط پیامی از تونل رد می‌شه که روی پیام «اونوریا» (یا پیام «وصل شدید») ریپلای شده باشه.
+3) تا وقتی وصلن فقط پیامی از پورتال رد می‌شه که روی پیام «اونوریا» (یا پیام «وصل شدید») ریپلای شده باشه.
    قالب: «👤 اسم از گپ فلان» و زیرش متن به صورت نقل‌قول. لینک و یوزرنیم هرگز رد نمی‌شه (به فرستنده اخطار داده می‌شه).
    زیر هر پیام رسیده دکمه‌ی «گزارش» هست و روی پیام فرستنده ربات 🕊 ری‌اکشن می‌زنه (یعنی پیامت رفت اونور).
    گزارش‌ها برای پشتیبانی میره و پشتیبانی می‌تونه کاربر رو از «جینگو مولتیورس» محروم کنه (دیگه پیامش رد نمی‌شه).
-4) بعد از ۳۰ دقیقه یا با «پایان گفت و گو» هر دو گپ از هم جدا می‌شن.
+4) بعد از ۱۱ دقیقه یا با «پایان گفت و گو» هر دو گپ از هم جدا می‌شن.
 """
 import asyncio
 import html
@@ -18,6 +18,7 @@ import json
 import json as _json_mod
 import logging
 import os
+import random
 import re
 import time
 import unicodedata
@@ -62,9 +63,9 @@ ADMIN_IDS = set()   # از bot.py پر می‌شه
 
 logger = logging.getLogger(__name__)
 
-BRIDGE_TALK_SECONDS = 30 * 60        # مدت گفت و گو بعد از وصل شدن
+BRIDGE_TALK_SECONDS = 11 * 60        # مدت گفت و گو بعد از وصل شدن
 BRIDGE_SEARCH_TTL = 60 * 60          # اگه تا یک ساعت هیچ گپی در رو باز نکرد جستجو تموم می‌شه
-BRIDGE_REQUEST_COOLDOWN = 2 * 60     # بعد از پایان هر اتصال، هر دو گپ ۲ دقیقه باید صبر کنن تا دوباره درخواست بدن
+BRIDGE_REQUEST_COOLDOWN = 0              # بعد از پایان گفت و گو محدودیتی برای درخواست دوباره نیست
 RETENTION_SECONDS = 7 * 24 * 3600    # لاگ پیام‌ها (برای گزارش) یک هفته نگه داشته می‌شه
 REACTION = "🕊"
 
@@ -74,7 +75,7 @@ _LOCKS = {}      # bridge_id -> asyncio.Lock  (ترتیب پیام‌ها حفظ
 _last_purge = [0.0]
 _BANNED = set()          # user_id های محروم‌شده از «جینگو مولتیورس»
 _ban_notice = {}         # user_id -> آخرین زمانی که پیام «محروم هستی» دیده
-_last_relay_at = {}       # user_id -> آخرین زمان ارسال موفق/تلاش پیام تونل
+_last_relay_at = {}       # user_id -> آخرین زمان ارسال موفق/تلاش پیام پورتال
 _flood_notice = {}        # user_id -> آخرین اخطار سرعت
 BAD_WORDS = (
     "کص", "کسکش", "کصکش", "کیر", "کونی", "کیرخر", "کونده", "کونگشاد",
@@ -94,12 +95,12 @@ def contains_profanity(text):
     t = t.replace("ـ", "").replace("\u200c", " ")
     words = " " + " ".join(re.findall(r"\w+", t)) + " "
     return any(f" {w} " in words for w in BAD_WORDS)
-PROFANITY_NOTICE = "🚫 این پیام از تونل رد نمی‌شه؛ لطفاً از کلمات رکیک استفاده نکن."
-FLOOD_NOTICE = "🐢 آروم‌تر، تونل ریزش می‌کنه!"
+PROFANITY_NOTICE = "🚫 این پیام از پورتال رد نمی‌شه؛ لطفاً از کلمات رکیک استفاده نکن."
+FLOOD_NOTICE = "🐢 آروم‌تر، پورتال ریزش می‌کنه!"
 
 
-LINK_WARNING = "⚠️ لینک و یوزرنیم از تونل لونه‌ها رد نمی‌شن"
-BANNED_NOTICE = "🚫 شما از «جینگو مولتیورس» محروم شدید و پیام‌هاتون از تونل لونه‌ها رد نمی‌شه."
+LINK_WARNING = "⚠️ لینک و یوزرنیم از پورتال دنیاها رد نمی‌شن"
+BANNED_NOTICE = "🚫 شما از «جینگو مولتیورس» محروم شدید و پیام‌هاتون از پورتال دنیاها رد نمی‌شه."
 
 _TLDS = ("com|net|org|info|biz|edu|gov|io|me|ly|co|xyz|app|link|site|online|top|club|shop|store|dev|ai|gl|gd|to|so|be|im|"
          "sh|ws|vip|live|fun|pro|page|click|work|tv|cc|in|cn|tk|ml|ga|cf|gq|ru|de|uk|us|fr|it|es|nl|tr|ir|ae|pk|iq|sa|"
@@ -150,9 +151,9 @@ def esc(t) -> str:
 # عکس بنر (روباه انیمیشنی که به دنیاهای دیگه وصل می‌شه) برای پیام جستجو و دعوت‌نامه
 # ---------------------------------------------------------------------------
 _ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
-_CANDIDATES = [os.path.join(_ASSETS, n) for n in ("fox_portal.jpg", "fox_portal.jpeg", "fox_portal.png")]
+_CANDIDATES = [os.path.join(_ASSETS, n) for n in ("jingo_multiverse.jpg",)]
 _CANDIDATES += [os.path.join(os.path.dirname(os.path.abspath(__file__)), n)
-                for n in ("fox_portal.jpg", "fox_portal.jpeg", "fox_portal.png")]
+                for n in ("jingo_multiverse.jpg",)]
 BANNER_PATH = next((c for c in _CANDIDATES if os.path.exists(c)), None)
 _IMG = {"bytes": None, "file_id": None, "origin": ""}
 
@@ -251,22 +252,24 @@ def msg_kb(mid):
     return InlineKeyboardMarkup([[InlineKeyboardButton("گزارش⚠️", callback_data=f"brg:rm:{mid}", style="danger")]])
 
 
-INVITE_TEXT = ("یک لونه روباه 🦊🏠 می‌خواهد با شما گفت و گو کند.\n\n"
-               "آیا مایل هستید آن‌ها را بپذیرید؟")
-WAIT_TEXT = ("🦊🚪 دارم شما رو به اولین گپی که در رو باز کنه وصل می‌کنم.\n\n"
-             "منتظر بمانید ⏳")
+INVITE_TEXT = ("🌌 پورتال مولتیورس باز شد!\n\n"
+               "جینگو مرز بین دنیاها رو شکافته؛ موجوداتی از یه جهانِ دیگه پشت دروازه‌ان و می‌خوان باهاتون حرف بزنن 👁️\n\n"
+               "⚡️ دروازه رو باز می‌کنید؟")
+WAIT_TEXT = ("🌀 جینگو داره تار و پود کهکشان‌ها رو می‌شکافه…\n\n"
+             "🪐 اولین دنیایی که دروازه رو باز کنه، به شما وصل می‌شه.\n"
+             "✨ نفس‌ها حبس… ⏳")
 
 
 # ---------------------------------------------------------------------------
 # ابزارها
 # ---------------------------------------------------------------------------
 def safe_title(title) -> str:
-    """اسم گپ برای نمایش توی تونل: لینک/یوزرنیم حذف می‌شه."""
+    """اسم گپ برای نمایش توی پورتال: لینک/یوزرنیم حذف می‌شه."""
     t = _norm(title or "")
     t = re.sub(r"(?:[a-z][a-z0-9+.\-]{1,15}://|www\.|t\.me/|telegram\.me/)\S+", "", t, flags=re.I)
     t = re.sub(r"@\s?\w+", "", t)
     t = re.sub(r"\s+", " ", t).strip()
-    return t[:40] or "یک لونه"
+    return t[:40] or "دنیای ناشناس"
 
 
 def clean_text_name(n) -> str:
@@ -450,7 +453,7 @@ async def handle_text(update, context) -> bool:
         await msg.reply_text(BANNED_NOTICE, **reply)
         return True
     if chat.type not in ("group", "supergroup"):
-        await msg.reply_text("🦊 این دستور فقط داخل گروه کار می‌کنه.", **reply)
+        await msg.reply_text("🌀 این دستور فقط داخل گروه کار می‌کنه.", **reply)
         return True
     s = get_session()
     try:
@@ -558,6 +561,38 @@ async def _broadcast(bot, bid):
 # ---------------------------------------------------------------------------
 # ۲) دکمه‌ها
 # ---------------------------------------------------------------------------
+# سلام/بوس/بغل/دلبریِ خودِ ربات روی پیام اونوریا
+def relayed_sender(chat_id, message_id):
+    """اگه این پیام از اون‌ور پورتال اومده: (bridge_id, chat_id اونوریا, user_id, اسم) وگرنه None."""
+    info = _CACHE.get(chat_id)
+    if not info:
+        return None
+    s = get_session()
+    try:
+        row = (s.query(ChatBridgeMessage)
+               .filter(ChatBridgeMessage.bridge_id == info["id"], ChatBridgeMessage.dst_chat_id == chat_id,
+                       ChatBridgeMessage.dst_message_id == message_id).first())
+        br = s.get(ChatBridge, info["id"])
+        if not row or not row.sender_id or not br or br.status != "connected" or aware(br.ends_at) <= now_utc():
+            return None
+        return (br.id, row.src_chat_id, row.sender_id, row.sender_name or "ناشناس")
+    finally:
+        s.close()
+
+
+async def mirror(bot, bid, src_chat, dst_chat, actor, text):
+    """نتیجه رو به گپ اونوریا هم می‌فرسته و ثبتش می‌کنه تا بشه جوابش رو داد."""
+    m = await _safe(bot.send_message, chat_id=dst_chat, text=text, parse_mode="HTML")
+    s = get_session()
+    try:
+        s.add(ChatBridgeMessage(bridge_id=bid, src_chat_id=src_chat, dst_chat_id=dst_chat, dst_message_id=m.message_id,
+                                sender_id=actor.id, sender_name=clean_text_name(actor.first_name),
+                                kind="action", text=text[:500]))
+        s.commit()
+    finally:
+        s.close()
+
+
 async def button(update, context):
     q = update.callback_query
     try:
@@ -704,7 +739,8 @@ async def _accept(q, context, bid):
         return (f"✅ شما به گپ «{other}» وصل شدید!\n\n"
                 f"⏳ {BRIDGE_TALK_SECONDS // 60} دقیقه فرصت گفت و گو دارید.\n"
                 "برای فرستادن پیام، روی پیام اونوریا (یا همین پیام) ریپلای کن؛ پیامت به شکل نقل‌قول با اسمت می‌ره.\n"
-                "⚠️ لینک و یوزرنیم از تونل لونه‌ها رد نمی‌شن.")
+                "💞 روی پیام اونوریا ریپلای کن و بنویس: سلام، بوس، بغل یا دلبری\n"
+                "⚠️ لینک و یوزرنیم از پورتال دنیاها رد نمی‌شن.")
     msgs = {}
     for cid, other in ((a_chat, safe_title(b_title)), (b_chat, safe_title(a_title))):
         try:
@@ -993,7 +1029,7 @@ async def relay(update, context):
     info = _CACHE.get(chat.id)
     if not info or info["ends"] <= time.time():
         return
-    if not msg.reply_to_message:          # فقط ریپلای‌ها از تونل رد می‌شن
+    if not msg.reply_to_message:          # فقط ریپلای‌ها از پورتال رد می‌شن
         return
     if msg.text and (msg.text.startswith("/") or _TRIGGER_RE.match(msg.text)):
         return
@@ -1060,7 +1096,7 @@ async def _relay_one(bot, info, chat, user, msg, kind):
             _ban_notice[user.id] = time.time()
             await _notice(bot, chat.id, msg, BANNED_NOTICE, user.id)
         return
-    # لینک و یوزرنیم به هیچ وجه از تونل رد نمی‌شه
+    # لینک و یوزرنیم به هیچ وجه از پورتال رد نمی‌شه
     ents = tuple(msg.entities or ()) + tuple(msg.caption_entities or ())
     if contains_link(raw_text, ents):
         await _notice(bot, chat.id, msg, LINK_WARNING, user.id)
@@ -1189,7 +1225,7 @@ async def banner_test(update, context):
         return
     src = _banner_source()
     if not src:
-        await msg.reply_text("❌ هیچ نسخه‌ای از عکس بنر پیدا نشد (نه assets/fox_portal.jpg، نه bridge_banner.py).")
+        await msg.reply_text("❌ هیچ نسخه‌ای از عکس بنر پیدا نشد (نه assets/jingo_multiverse.jpg، نه bridge_banner.py).")
         return
     origin = _IMG["origin"] or "file_id کش‌شده"
     try:

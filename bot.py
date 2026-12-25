@@ -21903,6 +21903,56 @@ async def jingo_chat_text(update: Update, context: ContextTypes.DEFAULT_TYPE, te
     return True
 
 
+class _BridgeMsg:
+    """پیام فعلی، با این فرق که «طرف مقابلِ ریپلای» کاربرِ اون‌ور پورتاله."""
+    def __init__(self, msg, target, on_reply):
+        self._msg, self._on_reply = msg, on_reply
+        self.reply_to_message = SimpleNamespace(from_user=target, message_id=msg.reply_to_message.message_id)
+
+    def __getattr__(self, name):
+        return getattr(self._msg, name)
+
+    async def reply_text(self, text, *args, **kwargs):
+        text = re.sub(r"</?a\b[^>]*>", "", text)   # آیدی کسی بین دو گپ لو نره
+        sent = await self._msg.reply_text(text, *args, **kwargs)
+        await self._on_reply(text)
+        return sent
+
+
+async def bridge_social(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """سلام / بوس / بغل / دلبری روی پیامی که از جینگو مولتیورس اومده."""
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or not msg.text or not msg.reply_to_message:
+        return False
+    key = _word_key(msg.text)
+    if key not in HUG_WORDS and key not in GREET_WORDS and key != "دلبری":
+        return False
+    hit = bridge.relayed_sender(msg.chat_id, msg.reply_to_message.message_id)
+    if not hit:
+        return False
+    bid, partner_chat, target_id, name = hit
+    target = SimpleNamespace(id=target_id, full_name=name, first_name=name, username=None, is_bot=False)
+    done = []
+
+    async def on_reply(text):
+        # فقط اولین جوابِ موفق میره اون‌ور (نه پیام‌های صبر/قهر)
+        if done:
+            return
+        done.append(True)
+        if any(w in text for w in ("صبر", "قهر", "مشکل پیش اومد")):
+            return
+        try:
+            await bridge.mirror(context.bot, bid, msg.chat_id, partner_chat, user, text)
+        except Exception:
+            log.warning("bridge mirror failed", exc_info=True)
+
+    fake = SimpleNamespace(effective_message=_BridgeMsg(msg, target, on_reply),
+                           effective_user=user, effective_chat=update.effective_chat)
+    if key == "دلبری":
+        return await skills_text(fake, context, msg.text)
+    return await gift_hug_text(fake, context, msg.text)
+
+
 async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
     user = update.effective_user
@@ -21910,6 +21960,8 @@ async def on_group_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if update.edited_message is not None:   # ادیتِ یه پیام (حتی قدیمی) نباید دستورش رو دوباره اجرا کنه
         return
+    if await bridge_social(update, context):
+        raise ApplicationHandlerStop
     if not msg.sender_chat:
         jobtag_touch(context.bot, msg.chat_id, user.id)   # تگ شغل (فقط وقتی ربات ادمین باشه)
     # حذف فاصله و کاراکترهای نامرئی (کیبوردهای فارسی گاهی نیم‌فاصله اضافه می‌کنن)
