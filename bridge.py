@@ -8,7 +8,7 @@
    با دکمه‌های «گزارش» (فقط کسایی که توی اون گفت و گو هستن) و «پایان گفت و گو» (فقط ادمین‌های همون گپ).
 3) تا وقتی وصلن فقط پیامی از پورتال رد می‌شه که روی پیام «اونوریا» (یا پیام «وصل شدید») ریپلای شده باشه.
    قالب: «👤 اسم از گپ فلان» و زیرش متن به صورت نقل‌قول. لینک و یوزرنیم هرگز رد نمی‌شه (به فرستنده اخطار داده می‌شه).
-   زیر هر پیام رسیده دکمه‌ی «گزارش» هست و روی پیام فرستنده ربات 🕊 ری‌اکشن می‌زنه (یعنی پیامت رفت اونور).
+   زیر هر پیام رسیده دکمه‌ی «گزارش» هست و روی پیام فرستنده ربات ⚡ ری‌اکشن می‌زنه (یعنی پیامت رفت اونور).
    گزارش‌ها برای پشتیبانی میره و پشتیبانی می‌تونه کاربر رو از «جینگو مولتیورس» محروم کنه (دیگه پیامش رد نمی‌شه).
 4) بعد از ۱۱ دقیقه یا با «پایان گفت و گو» هر دو گپ از هم جدا می‌شن.
 """
@@ -67,7 +67,7 @@ BRIDGE_TALK_SECONDS = 11 * 60        # مدت گفت و گو بعد از وصل 
 BRIDGE_SEARCH_TTL = 60 * 60          # اگه تا یک ساعت هیچ گپی در رو باز نکرد جستجو تموم می‌شه
 BRIDGE_REQUEST_COOLDOWN = 0              # بعد از پایان گفت و گو محدودیتی برای درخواست دوباره نیست
 RETENTION_SECONDS = 7 * 24 * 3600    # لاگ پیام‌ها (برای گزارش) یک هفته نگه داشته می‌شه
-REACTION = "🕊"
+REACTION = "⚡"
 
 _TRIGGER_RE = re.compile(r"^\s*جینگو[\s\u200c]+مولتی[\s\u200c]*ورس[\s\.\!؟\?]*$")
 _CACHE = {}      # chat_id -> {"id", "partner", "ends"}  (فقط گفت و گوهای وصل)
@@ -234,22 +234,22 @@ def wait_kb(bid):
 
 
 def invite_kb(bid):
-    return InlineKeyboardMarkup([[InlineKeyboardButton("بله، در رو باز کن 🚪", callback_data=f"brg:ok:{bid}")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("بله، در رو باز کن", callback_data=f"brg:ok:{bid}", api_kwargs=_icon(EID_DOOR))]])
 
 
 def connected_kb(bid):
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("گزارش⚠️", callback_data=f"brg:rep:{bid}", style="danger"),
-        InlineKeyboardButton("🔌 قطع گفت‌وگو", callback_data=f"brg:end:{bid}"),
+        InlineKeyboardButton("گزارش", api_kwargs=_icon(EID_REPORT), callback_data=f"brg:rep:{bid}", style="danger"),
+        InlineKeyboardButton("قطع گفت‌وگو", api_kwargs=_icon(EID_END), callback_data=f"brg:end:{bid}"),
     ]])
 
 
 def report_only_kb(bid):
-    return InlineKeyboardMarkup([[InlineKeyboardButton("گزارش⚠️", callback_data=f"brg:rep:{bid}", style="danger")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("گزارش", api_kwargs=_icon(EID_REPORT), callback_data=f"brg:rep:{bid}", style="danger")]])
 
 
 def msg_kb(mid):
-    return InlineKeyboardMarkup([[InlineKeyboardButton("گزارش⚠️", callback_data=f"brg:rm:{mid}", style="danger")]])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("گزارش", api_kwargs=_icon(EID_REPORT), callback_data=f"brg:rm:{mid}", style="danger")]])
 
 
 INVITE_TEXT = ("🌌 پورتال مولتیورس باز شد!\n\n"
@@ -287,8 +287,71 @@ def clean_name(user) -> str:
     return clean_text_name(getattr(user, "full_name", None) or user.first_name or "")
 
 
+# ───────── ظاهر پیام‌ها: متن پررنگ + ایموجی پریمیوم (بدون ایموجی معمولی) ─────────
+EID_TOP = "5458600547827340519"
+EID_DOOR = "5807721701831610515"
+EID_END = "5202172377277935933"
+EID_REPORT = "4956611513369494230"
+EID_PLANET = "6032875887626556562"
+EID_USER = "5816463317488639788"
+_PREMIUM = {"🏆": EID_TOP, "🪐": EID_PLANET, "👤": EID_USER}
+_PLAIN_EMOJI = re.compile("(?:[❌🚫✖✅⏳⚠🐢🌌👁⚡🌀✨🔗🔎💬💞🚨🏠📍📜👇🙋📝🎭⭕🚪🔌↩ℹ🙂😅])\ufe0f? ?")
+# این تیکه‌ها (متن کاربر و ایموجی‌های پریمیوم) دست نمی‌خورن
+_KEEP = re.compile(r"(<blockquote>.*?</blockquote>|<tg-emoji[^>]*>.*?</tg-emoji>|<code>.*?</code>)", re.S)
+
+
+def _icon(eid):
+    return {"icon_custom_emoji_id": eid}
+
+
+def pretty(text: str, is_html: bool = False) -> str:
+    parts = _KEEP.split(text if is_html else html.escape(str(text), quote=False))
+    for i in range(0, len(parts), 2):
+        p = _PLAIN_EMOJI.sub("", parts[i])
+        for ch, eid in _PREMIUM.items():
+            p = p.replace(ch, f'<tg-emoji emoji-id="{eid}">{ch}</tg-emoji>')
+        parts[i] = p
+    return "<b>" + "".join(parts) + "</b>"
+
+
+async def _answer(q, text=None, **kw):
+    """پنجره‌ی دکمه‌ها ایموجی پریمیوم ندارن؛ ایموجی معمولی هم حذف می‌شه."""
+    return await q.answer(_PLAIN_EMOJI.sub("", text) if text else text, **kw)
+
+
+def _without_premium(kw: dict) -> dict:
+    kw = dict(kw)
+    for key in ("text", "caption"):
+        if kw.get(key):
+            kw[key] = re.sub(r"<tg-emoji[^>]*>.*?</tg-emoji> ?", "", kw[key])
+    markup = kw.get("reply_markup")
+    if markup is not None:
+        kw["reply_markup"] = InlineKeyboardMarkup([[InlineKeyboardButton(b.text, callback_data=b.callback_data) for b in row]
+                                                   for row in markup.inline_keyboard])
+    return kw
+
+
 async def _safe(fn, *a, **kw):
     """یک بار تلاش مجدد برای RetryAfter؛ بقیه‌ی خطاها به بالا می‌رن."""
+    is_html = kw.get("parse_mode") == "HTML"
+    if a and isinstance(a[0], str):          # reply_text(متن)
+        kw["text"], a = a[0], a[1:]
+    changed = False
+    for key in ("text", "caption"):
+        if kw.get(key):
+            kw[key] = pretty(kw[key], is_html)
+            changed = True
+    if changed:
+        kw["parse_mode"] = "HTML"
+    try:
+        return await _send_once(fn, *a, **kw)
+    except BadRequest as e:
+        if "not modified" in str(e).lower():
+            raise
+        return await _send_once(fn, *a, **_without_premium(kw))
+
+
+async def _send_once(fn, *a, **kw):
     try:
         return await fn(*a, **kw)
     except RetryAfter as e:
@@ -450,20 +513,20 @@ async def handle_text(update, context) -> bool:
         return False
     reply = {"reply_to_message_id": msg.message_id}
     if _is_banned(user.id):
-        await msg.reply_text(BANNED_NOTICE, **reply)
+        await _safe(msg.reply_text, BANNED_NOTICE, **reply)
         return True
     if chat.type not in ("group", "supergroup"):
-        await msg.reply_text("🌀 این دستور فقط داخل گروه کار می‌کنه.", **reply)
+        await _safe(msg.reply_text, "🌀 این دستور فقط داخل گروه کار می‌کنه.", **reply)
         return True
     s = get_session()
     try:
         cur = _active_for_chat(s, chat.id)
         if cur and cur.status == "connected":
             other = safe_title(cur.partner_title if cur.chat_id == chat.id else cur.chat_title)
-            await msg.reply_text(f"🔗 این گپ همین الان به «{other}» وصله.", **reply)
+            await _safe(msg.reply_text, f"🔗 این گپ همین الان به «{other}» وصله.", **reply)
             return True
         if cur and cur.status == "searching":
-            await msg.reply_text("🔎 جستجو هنوز ادامه داره؛ اگه نمی‌خوای، دکمه‌ی «لغو جستجو» رو بزن.", **reply)
+            await _safe(msg.reply_text, "🔎 جستجو هنوز ادامه داره؛ اگه نمی‌خوای، دکمه‌ی «لغو جستجو» رو بزن.", **reply)
             return True
         # ۲ دقیقه صبر از لحظه‌ی «پایان» آخرین اتصال (چه این گپ درخواست داده بود چه اونور) — نه از لحظه‌ی درخواست
         last = (s.query(ChatBridge)
@@ -474,7 +537,7 @@ async def handle_text(update, context) -> bool:
             gone = (now_utc() - aware(last.ended_at)).total_seconds()
             if gone < BRIDGE_REQUEST_COOLDOWN:
                 left = max(1, int(BRIDGE_REQUEST_COOLDOWN - gone + 0.999))
-                await msg.reply_text(f"⏳ بعد از پایان گفت و گو باید صبر کنی؛ {left // 60} دقیقه و {left % 60} ثانیه‌ی دیگه می‌تونی دوباره درخواست بدی.", **reply)
+                await _safe(msg.reply_text, f"⏳ بعد از پایان گفت و گو باید صبر کنی؛ {left // 60} دقیقه و {left % 60} ثانیه‌ی دیگه می‌تونی دوباره درخواست بدی.", **reply)
                 return True
         req = ChatBridge(chat_id=chat.id, chat_title=chat.title or "گپ", requester_id=user.id,
                          status="searching", expires_at=now_utc() + timedelta(seconds=BRIDGE_SEARCH_TTL))
@@ -488,10 +551,6 @@ async def handle_text(update, context) -> bool:
     try:
         s.query(ChatBridge).filter(ChatBridge.id == bid).update({"wait_message_id": wait.message_id})
         s.commit()
-        try:
-            await context.bot.pin_chat_message(chat_id=chat.id, message_id=wait.message_id, disable_notification=True)
-        except Exception:
-            pass
     finally:
         s.close()
     context.application.create_task(_broadcast(context.bot, bid), update=update)
@@ -582,7 +641,7 @@ def relayed_sender(chat_id, message_id):
 
 async def mirror(bot, bid, src_chat, dst_chat, actor, text):
     """نتیجه رو به گپ اونوریا هم می‌فرسته و ثبتش می‌کنه تا بشه جوابش رو داد."""
-    m = await _safe(bot.send_message, chat_id=dst_chat, text=text, parse_mode="HTML")
+    m = await bot.send_message(chat_id=dst_chat, text=text, parse_mode="HTML")
     s = get_session()
     try:
         s.add(ChatBridgeMessage(bridge_id=bid, src_chat_id=src_chat, dst_chat_id=dst_chat, dst_message_id=m.message_id,
@@ -612,36 +671,36 @@ async def button(update, context):
     elif action == "end":
         await _end_button(q, context, rid)
     elif action == "rep":
-        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ بله، گزارش کن", callback_data=f"brg:repyes:{rid}"), InlineKeyboardButton("❌ انصراف", callback_data="brg:repcancel:0")]]))
-        await q.answer("گزارش این گفت‌وگو را تأیید کن.", show_alert=True)
+        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("بله، گزارش کن", callback_data=f"brg:repyes:{rid}"), InlineKeyboardButton("انصراف", callback_data="brg:repcancel:0")]]))
+        await _answer(q, "گزارش این گفت‌وگو را تأیید کن.", show_alert=True)
     elif action == "rm":
-        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ بله، گزارش کن", callback_data=f"brg:rmyes:{rid}"), InlineKeyboardButton("❌ انصراف", callback_data="brg:repcancel:0")]]))
-        await q.answer("گزارش این پیام را تأیید کن.", show_alert=True)
+        await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("بله، گزارش کن", callback_data=f"brg:rmyes:{rid}"), InlineKeyboardButton("انصراف", callback_data="brg:repcancel:0")]]))
+        await _answer(q, "گزارش این پیام را تأیید کن.", show_alert=True)
     elif action == "repyes":
         await _report_bridge(q, context, rid)
     elif action == "rmyes":
         await _report_message(q, context, rid)
     elif action == "repcancel":
-        await q.answer("گزارش لغو شد.")
+        await _answer(q, "گزارش لغو شد.")
         try: await q.edit_message_reply_markup(reply_markup=None)
         except Exception: pass
     elif action == "dur":
         seconds = int(q.data.split(":")[3])
         if q.from_user.id not in ADMIN_IDS:
-            await q.answer("این دکمه فقط برای پشتیبانیه.", show_alert=True); return
+            await _answer(q, "این دکمه فقط برای پشتیبانیه.", show_alert=True); return
         _set_ban(rid, True, q.from_user.id, seconds if seconds else None)
-        await q.answer("🚫 محرومیت ثبت شد." if seconds else "🚫 محرومیت دائمی ثبت شد.", show_alert=True)
+        await _answer(q, "🚫 محرومیت ثبت شد." if seconds else "🚫 محرومیت دائمی ثبت شد.", show_alert=True)
         try: await q.edit_message_reply_markup(reply_markup=None)
         except Exception: pass
     elif action == "custom":
         if q.from_user.id not in ADMIN_IDS:
-            await q.answer("این دکمه فقط برای پشتیبانیه.", show_alert=True); return
+            await _answer(q, "این دکمه فقط برای پشتیبانیه.", show_alert=True); return
         context.user_data["bridge_custom_ban_uid"] = rid
-        await q.answer("مدت را به ساعت بفرست (مثلاً 36).", show_alert=True)
-        try: await context.bot.send_message(chat_id=q.from_user.id, text=f"⏳ مدت محرومیت دلخواه برای کاربر {rid} را به ساعت بفرست (۱ تا ۸۷۶۰).")
+        await _answer(q, "مدت را به ساعت بفرست (مثلاً 36).", show_alert=True)
+        try: await _safe(context.bot.send_message, chat_id=q.from_user.id, text=f"⏳ مدت محرومیت دلخواه برای کاربر {rid} را به ساعت بفرست (۱ تا ۸۷۶۰).")
         except Exception: pass
     elif action == "back":
-        await q.answer("از دکمه محروم کردن دوباره مدت را انتخاب کن.", show_alert=True)
+        await _answer(q, "از دکمه محروم کردن دوباره مدت را انتخاب کن.", show_alert=True)
     elif action in ("ban", "unban", "dismiss"):
         await _support_decision(q, context, action, rid)
     else:
@@ -653,12 +712,12 @@ async def _cancel(q, context, bid):
     try:
         req = s.get(ChatBridge, bid)
         if not req or req.status != "searching":
-            await q.answer("این جستجو تموم شده.", show_alert=True)
+            await _answer(q, "این جستجو تموم شده.", show_alert=True)
             return
         uid = q.from_user.id
         ok = uid == req.requester_id or uid in ADMIN_IDS or await _is_chat_admin(context.bot, req.chat_id, uid)
         if not ok:
-            await q.answer("فقط کسی که درخواست داده یا ادمین‌های گپ می‌تونن جستجو رو لغو کنن.", show_alert=True)
+            await _answer(q, "فقط کسی که درخواست داده یا ادمین‌های گپ می‌تونن جستجو رو لغو کنن.", show_alert=True)
             return
         n = (s.query(ChatBridge).filter(ChatBridge.id == bid, ChatBridge.status == "searching")
              .update({"status": "cancelled", "ended_at": now_utc(), "ended_by": uid}, synchronize_session=False))
@@ -666,9 +725,9 @@ async def _cancel(q, context, bid):
     finally:
         s.close()
     if n != 1:
-        await q.answer("این جستجو تموم شده.", show_alert=True)
+        await _answer(q, "این جستجو تموم شده.", show_alert=True)
         return
-    await q.answer("جستجو لغو شد.")
+    await _answer(q, "جستجو لغو شد.")
     await _clear_search_messages(context.bot, bid, "🚫 جستجو لغو شد.")
 
 
@@ -676,22 +735,22 @@ async def _accept(q, context, bid):
     chat = q.message.chat
     uid = q.from_user.id
     if uid in _BANNED:
-        await q.answer("🚫 شما از «جینگو مولتیورس» محروم هستید.", show_alert=True)
+        await _answer(q, "🚫 شما از «جینگو مولتیورس» محروم هستید.", show_alert=True)
         return
     own_cancel = []
     s = get_session()
     try:
         req = s.get(ChatBridge, bid)
         if not req or req.status != "searching" or (req.expires_at and aware(req.expires_at) <= now_utc()):
-            await q.answer("این درخواست دیگه فعال نیست.", show_alert=True)
+            await _answer(q, "این درخواست دیگه فعال نیست.", show_alert=True)
             await _edit(context.bot, chat.id, q.message.message_id, "ℹ️ این درخواست دیگه فعال نیست.")
             return
         if chat.id == req.chat_id:
-            await q.answer("این درخواست مال خود همین گپه 🙂", show_alert=True)
+            await _answer(q, "این درخواست مال خود همین گپه 🙂", show_alert=True)
             return
         cur = _active_for_chat(s, chat.id)
         if cur and cur.status == "connected":
-            await q.answer("این گپ همین الان داره با یه گپ دیگه گفت و گو می‌کنه.", show_alert=True)
+            await _answer(q, "این گپ همین الان داره با یه گپ دیگه گفت و گو می‌کنه.", show_alert=True)
             return
         # اگه خود این گپ هم داشت دنبال گپ می‌گشت، جستجوی خودش لغو می‌شه
         for o in s.query(ChatBridge).filter(ChatBridge.chat_id == chat.id, ChatBridge.status == "searching").all():
@@ -704,7 +763,7 @@ async def _accept(q, context, bid):
                       "partner_user_id": uid, "connected_at": now_utc(), "ends_at": ends}, synchronize_session=False))
         s.commit()
         if n != 1:
-            await q.answer("یه گپ دیگه زودتر در رو باز کرد 😅", show_alert=True)
+            await _answer(q, "یه گپ دیگه زودتر در رو باز کرد 😅", show_alert=True)
             return
         s.expire_all()
         req = s.get(ChatBridge, bid)
@@ -715,13 +774,8 @@ async def _accept(q, context, bid):
         s.close()
 
     _load_cache()
-    await q.answer("🚪 در باز شد!")
+    await _answer(q, "🚪 در باز شد!")
     bot = context.bot
-    # پیام اصلی دعوت (عکس‌دار) در گپ پذیرنده سنجاق شود.
-    try:
-        await bot.pin_chat_message(chat_id=b_chat, message_id=q.message.message_id, disable_notification=True)
-    except Exception:
-        pass
     # جستجوهای قبلیِ خودِ گپ B
     for oid in own_cancel:
         await _clear_search_messages(bot, oid, "🚫 جستجو لغو شد (به یک گپ دیگه وصل شدی).")
@@ -741,13 +795,19 @@ async def _accept(q, context, bid):
                 "برای فرستادن پیام، روی پیام اونوریا (یا همین پیام) ریپلای کن؛ پیامت به شکل نقل‌قول با اسمت می‌ره.\n"
                 "💞 روی پیام اونوریا ریپلای کن و بنویس: سلام، بوس، بغل یا دلبری\n"
                 "⚠️ لینک و یوزرنیم از پورتال دنیاها رد نمی‌شن.")
-    msgs = {}
+    msgs, pinned = {}, {}
     for cid, other in ((a_chat, safe_title(b_title)), (b_chat, safe_title(a_title))):
         try:
-            m = await _safe(bot.send_message, chat_id=cid, text=text_for(other), reply_markup=connected_kb(bid))
+            m = await _send_banner(bot, cid, text_for(other), connected_kb(bid))
             msgs[str(cid)] = m.message_id
+            try:
+                await bot.pin_chat_message(chat_id=cid, message_id=m.message_id, disable_notification=True)
+                pinned[str(cid)] = [m.message_id]
+            except Exception:
+                pass      # ربات اجازه‌ی پین نداره
         except Exception as e:  # noqa: BLE001
             logger.warning("bridge connect msg to %s failed: %s", cid, e)
+    msgs["_pinned"] = pinned      # آخر گفت‌وگو آن‌پین می‌شه
     s = get_session()
     try:
         s.query(ChatBridge).filter(ChatBridge.id == bid).update({"connect_msgs": json.dumps(msgs)})
@@ -835,19 +895,19 @@ async def _end_button(q, context, bid):
     try:
         req = s.get(ChatBridge, bid)
         if not req or chat.id not in (req.chat_id, req.partner_chat_id):
-            await q.answer("این دکمه مال این گفت و گو نیست.", show_alert=True)
+            await _answer(q, "این دکمه مال این گفت و گو نیست.", show_alert=True)
             return
         if req.status != "connected":
-            await q.answer("این گفت و گو قبلاً تموم شده.", show_alert=True)
+            await _answer(q, "این گفت و گو قبلاً تموم شده.", show_alert=True)
             return
     finally:
         s.close()
     if not await _is_chat_admin(context.bot, chat.id, q.from_user.id):
-        await q.answer("فقط ادمین‌های این گپ می‌تونن گفت و گو رو تموم کنن.", show_alert=True)
+        await _answer(q, "فقط ادمین‌های این گپ می‌تونن گفت و گو رو تموم کنن.", show_alert=True)
         return
     done = await _finish(context.bot, bid, q.from_user.id,
                          "🔌 گفت و گو توسط یکی از ادمین‌ها پایان یافت و اتصال دو گپ قطع شد.")
-    await q.answer("گفت و گو پایان یافت." if done else "این گفت و گو قبلاً تموم شده.", show_alert=not done)
+    await _answer(q, "گفت و گو پایان یافت." if done else "این گفت و گو قبلاً تموم شده.", show_alert=not done)
 
 
 # ---------------------------------------------------------------------------
@@ -855,7 +915,7 @@ async def _end_button(q, context, bid):
 # ---------------------------------------------------------------------------
 async def _support_decision(q, context, action, uid):
     if q.from_user.id not in ADMIN_IDS:
-        await q.answer("این دکمه فقط برای پشتیبانیه.", show_alert=True)
+        await _answer(q, "این دکمه فقط برای پشتیبانیه.", show_alert=True)
         return
     if action == "duration":
         # مدت در بخش بعدی با دکمه‌های اختصاصی انتخاب می‌شود.
@@ -864,19 +924,19 @@ async def _support_decision(q, context, action, uid):
         await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton("۱ ساعت", callback_data=f"brg:dur:{uid}:3600"), InlineKeyboardButton("۵ ساعت", callback_data=f"brg:dur:{uid}:18000")],
             [InlineKeyboardButton("۱۵ ساعت", callback_data=f"brg:dur:{uid}:54000"), InlineKeyboardButton("دلخواه", callback_data=f"brg:custom:{uid}")],
-            [InlineKeyboardButton("دائمی", callback_data=f"brg:dur:{uid}:0"), InlineKeyboardButton("↩️ برگشت", callback_data="brg:back:0")]
+            [InlineKeyboardButton("دائمی", callback_data=f"brg:dur:{uid}:0"), InlineKeyboardButton("برگشت", callback_data="brg:back:0")]
         ]))
-        await q.answer("مدت محرومیت را انتخاب کن.", show_alert=True)
+        await _answer(q, "مدت محرومیت را انتخاب کن.", show_alert=True)
         return
     if action == "dismiss":
-        await q.answer("گزارش رد شد.")
+        await _answer(q, "گزارش رد شد.")
         try:
             await q.edit_message_reply_markup(reply_markup=None)
         except Exception:  # noqa: BLE001
             pass
         return
     _set_ban(uid, action == "ban", q.from_user.id)
-    await q.answer("🚫 کاربر از «جینگو مولتیورس» محروم شد." if action == "ban" else "✅ محرومیت برداشته شد.", show_alert=True)
+    await _answer(q, "🚫 کاربر از «جینگو مولتیورس» محروم شد." if action == "ban" else "✅ محرومیت برداشته شد.", show_alert=True)
     # دکمه‌ی همین کاربر بین «محروم کردن» و «رفع محرومیت» جابه‌جا می‌شه
     try:
         old = q.message.reply_markup.inline_keyboard if q.message.reply_markup else []
@@ -888,9 +948,9 @@ async def _support_decision(q, context, action, uid):
                 if cd in (f"brg:ban:{uid}", f"brg:unban:{uid}"):
                     name = btn.text.split(" ", 2)[-1] if " " in btn.text else str(uid)
                     if action == "ban":
-                        btn = InlineKeyboardButton("✅ رفع محرومیت " + name, callback_data=f"brg:unban:{uid}")
+                        btn = InlineKeyboardButton("رفع محرومیت " + name, callback_data=f"brg:unban:{uid}")
                     else:
-                        btn = InlineKeyboardButton("🚫 محروم کردن " + name, callback_data=f"brg:ban:{uid}")
+                        btn = InlineKeyboardButton("محروم کردن " + name, callback_data=f"brg:ban:{uid}")
                 new_row.append(btn)
             rows.append(new_row)
         await q.edit_message_reply_markup(reply_markup=InlineKeyboardMarkup(rows))
@@ -917,10 +977,10 @@ def support_kb(users):
     """دکمه‌های تصمیم پشتیبانی: محروم کردن هر کاربرِ دخیل یا رد گزارش."""
     rows = []
     for uid, name in users:
-        label = ("✅ رفع محرومیت " if uid in _BANNED else "🚫 محروم کردن ") + (name or str(uid))[:22]
+        label = ("رفع محرومیت " if uid in _BANNED else "محروم کردن ") + (name or str(uid))[:22]
         cb = f"brg:{'unban' if uid in _BANNED else 'ban'}:{uid}"
         rows.append([InlineKeyboardButton(label, callback_data=cb)])
-    rows.append([InlineKeyboardButton("✖️ رد گزارش", callback_data="brg:dismiss:0")])
+    rows.append([InlineKeyboardButton("رد گزارش", callback_data="brg:dismiss:0")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -936,14 +996,14 @@ async def _report_bridge(q, context, bid):
     try:
         req = s.get(ChatBridge, bid)
         if not req or req.status in ("searching", "cancelled", "expired") or chat.id not in (req.chat_id, req.partner_chat_id):
-            await q.answer("این گزارش مربوط به این گفت و گو نیست.", show_alert=True)
+            await _answer(q, "این گزارش مربوط به این گفت و گو نیست.", show_alert=True)
             return
         if not await _is_chat_member(context.bot, chat.id, uid):
-            await q.answer("فقط اعضای این گفت و گو می‌تونن گزارش بدن.", show_alert=True)
+            await _answer(q, "فقط اعضای این گفت و گو می‌تونن گزارش بدن.", show_alert=True)
             return
         reporters = set(filter(None, (req.reporters or "").split(",")))
         if str(uid) in reporters:
-            await q.answer("قبلاً گزارش دادی؛ پشتیبانی بررسی می‌کنه.", show_alert=True)
+            await _answer(q, "قبلاً گزارش دادی؛ پشتیبانی بررسی می‌کنه.", show_alert=True)
             return
         reporters.add(str(uid))
         req.reporters = ",".join(sorted(reporters))
@@ -972,7 +1032,7 @@ async def _report_bridge(q, context, bid):
         s.close()
     lines.append("\n👇 تصمیم با پشتیبانیه: کاربر خاطی رو از «جینگو مولتیورس» محروم کن یا گزارش رو رد کن.")
     sent = await _to_support(context.bot, "\n".join(lines), support_kb(suspects))
-    await q.answer("🚨 گزارشت برای پشتیبانی ارسال شد." if sent else "ارسال گزارش با مشکل روبه‌رو شد؛ بعداً دوباره امتحان کن.", show_alert=True)
+    await _answer(q, "🚨 گزارشت برای پشتیبانی ارسال شد." if sent else "ارسال گزارش با مشکل روبه‌رو شد؛ بعداً دوباره امتحان کن.", show_alert=True)
 
 
 async def _report_message(q, context, mid):
@@ -981,11 +1041,11 @@ async def _report_message(q, context, mid):
     try:
         row = s.get(ChatBridgeMessage, mid)
         if not row or row.dst_chat_id != chat.id:
-            await q.answer("این پیام دیگه قابل گزارش نیست.", show_alert=True)
+            await _answer(q, "این پیام دیگه قابل گزارش نیست.", show_alert=True)
             return
         reporters = set(filter(None, (row.reporters or "").split(",")))
         if str(uid) in reporters:
-            await q.answer("این پیام رو قبلاً گزارش دادی.", show_alert=True)
+            await _answer(q, "این پیام رو قبلاً گزارش دادی.", show_alert=True)
             return
         reporters.add(str(uid))
         row.reporters = ",".join(sorted(reporters))
@@ -1007,7 +1067,7 @@ async def _report_message(q, context, mid):
     finally:
         s.close()
     sent = await _to_support(context.bot, text, support_kb([sender]))
-    await q.answer("🚨 کاربر برای پشتیبانی گزارش شد." if sent else "ارسال گزارش با مشکل روبه‌رو شد.", show_alert=True)
+    await _answer(q, "🚨 کاربر برای پشتیبانی گزارش شد." if sent else "ارسال گزارش با مشکل روبه‌رو شد.", show_alert=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1110,7 +1170,7 @@ async def _relay_one(bot, info, chat, user, msg, kind):
         if now_mono - _flood_notice.get(user.id, 0.0) >= 3.0:
             _flood_notice[user.id] = now_mono
             try:
-                notice = await bot.send_message(chat_id=chat.id, text=FLOOD_NOTICE,
+                notice = await _safe(bot.send_message, chat_id=chat.id, text=FLOOD_NOTICE,
                     reply_parameters=ReplyParameters(message_id=msg.message_id, allow_sending_without_reply=True))
                 task = asyncio.create_task(_delete_later(bot, chat.id, notice.message_id, 3))
                 _bg_tasks.add(task); task.add_done_callback(_bg_tasks.discard)
@@ -1143,7 +1203,7 @@ async def _relay_one(bot, info, chat, user, msg, kind):
                             reply_markup=kb, reply_parameters=rp)
             sent_id = m.message_id
         elif kind in ("sticker", "video_note"):
-            label = "🎭 استیکر" if kind == "sticker" else "⭕ ویدیو پیام"
+            label = "استیکر" if kind == "sticker" else "ویدیو پیام"
             h = await _safe(bot.send_message, chat_id=dst, text=f"{head}\n<blockquote>{label}</blockquote>",
                             parse_mode="HTML", reply_parameters=rp)
             m = await _safe(bot.copy_message, chat_id=dst, from_chat_id=chat.id, message_id=msg.message_id,
@@ -1170,7 +1230,7 @@ async def _relay_one(bot, info, chat, user, msg, kind):
     finally:
         s.close()
     if sent_id:
-        try:    # 🕊 یعنی پیامت رفت اونور
+        try:    # ⚡ یعنی پیامت رفت اونور
             await _safe(bot.set_message_reaction, chat.id, msg.message_id, reaction=REACTION)
         except Exception:  # noqa: BLE001
             pass
@@ -1225,7 +1285,7 @@ async def banner_test(update, context):
         return
     src = _banner_source()
     if not src:
-        await msg.reply_text("❌ هیچ نسخه‌ای از عکس بنر پیدا نشد (نه assets/jingo_multiverse.jpg، نه bridge_banner.py).")
+        await _safe(msg.reply_text, "❌ هیچ نسخه‌ای از عکس بنر پیدا نشد (نه assets/jingo_multiverse.jpg، نه bridge_banner.py).")
         return
     origin = _IMG["origin"] or "file_id کش‌شده"
     try:
@@ -1233,7 +1293,7 @@ async def banner_test(update, context):
         if m.photo and not _IMG["file_id"]:
             _IMG["file_id"] = m.photo[-1].file_id
     except Exception as e:  # noqa: BLE001
-        await msg.reply_text(f"❌ ارسال عکس خطا داد:\n{type(e).__name__}: {e}\n\nمنبع عکس: {origin}")
+        await _safe(msg.reply_text, f"❌ ارسال عکس خطا داد:\n{type(e).__name__}: {e}\n\nمنبع عکس: {origin}")
 
 
 
@@ -1243,11 +1303,11 @@ async def custom_ban_duration_message(update, context):
         return False
     raw = update.effective_message.text.strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))
     if not raw.isdigit() or not (1 <= int(raw) <= 8760):
-        await update.effective_message.reply_text("❌ تعداد ساعت باید عددی بین ۱ تا ۸۷۶۰ باشد.")
+        await _safe(update.effective_message.reply_text, "❌ تعداد ساعت باید عددی بین ۱ تا ۸۷۶۰ باشد.")
         return True
     _set_ban(int(uid), True, update.effective_user.id, int(raw) * 3600)
     context.user_data.pop("bridge_custom_ban_uid", None)
-    await update.effective_message.reply_text(f"✅ محرومیت کاربر {uid} به مدت {int(raw)} ساعت ثبت شد.")
+    await _safe(update.effective_message.reply_text, f"✅ محرومیت کاربر {uid} به مدت {int(raw)} ساعت ثبت شد.")
     return True
 
 
