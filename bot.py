@@ -2082,6 +2082,71 @@ function PremiumEmojiScreen(){
     inp.oninput=()=>{const n=Number(inp.value);out.textContent=String(n);fn(n);drawEditor()};
     return h('div',{style:'margin-top:10px'},h('div',{class:'row2'},h('span',{class:'sub'},label),out),inp);
   };
+  // ── برش هوشمند: لمس هر چیز روی عکس، همان را انتخاب می‌کند ──
+  const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  let segPromise=null,original=null,base=null,picks=[],picking=false,pickRun=0;
+  const pickCanvas=h('canvas',{style:'display:block;max-width:100%;max-height:320px;margin:8px auto;border-radius:12px;touch-action:manipulation'});
+  const pickInfo=h('div',{class:'sub',style:'text-align:center;line-height:1.8'});
+  function loadSegmenter(){
+    if(!segPromise)segPromise=(async()=>{
+      const v=await import(MP+'/vision_bundle.mjs');
+      const fs=await v.FilesetResolver.forVisionTasks(MP+'/wasm');
+      return v.InteractiveSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite'},outputConfidenceMasks:true,outputCategoryMask:false});
+    })().catch(e=>{segPromise=null;throw e});
+    return segPromise;
+  }
+  function drawPick(){
+    const c=pickCanvas.getContext('2d'),W=base.width,H=base.height;
+    c.clearRect(0,0,W,H);c.drawImage(base,0,0);
+    if(!picks.length)return;
+    c.fillStyle='rgba(0,0,0,.65)';c.fillRect(0,0,W,H);
+    c.drawImage(cutout(),0,0);
+  }
+  function cutout(){
+    const out=document.createElement('canvas');out.width=base.width;out.height=base.height;
+    const c=out.getContext('2d');c.drawImage(base,0,0);
+    const im=c.getImageData(0,0,out.width,out.height),d=im.data;
+    for(let i=0;i<out.width*out.height;i++){
+      let a=0;for(const m of picks)a=Math.max(a,m[i]);
+      d[i*4+3]=Math.round(d[i*4+3]*Math.min(1,Math.max(0,(a-0.3)/0.4)));
+    }
+    c.putImageData(im,0,0);return out;
+  }
+  function applyPicks(){
+    drawPick();
+    offsetX=0;offsetY=0;
+    if(!picks.length){sourceImage=original;drawEditor();return}
+    const cut=cutout(),d=cut.getContext('2d').getImageData(0,0,cut.width,cut.height).data;
+    let x0=cut.width,y0=cut.height,x1=-1,y1=-1;
+    for(let y=0;y<cut.height;y++)for(let x=0;x<cut.width;x++)if(d[(y*cut.width+x)*4+3]>20){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+    if(x1<0){picks.pop();pickInfo.textContent='چیزی پیدا نشد؛ جای دیگری را لمس کن.';return applyPicks()}
+    const side=Math.ceil(Math.max(x1-x0+1,y1-y0+1)*1.08),sq=document.createElement('canvas');sq.width=sq.height=side;
+    sq.getContext('2d').drawImage(cut,x0,y0,x1-x0+1,y1-y0+1,(side-x1+x0-1)/2,(side-y1+y0-1)/2,x1-x0+1,y1-y0+1);
+    sourceImage=sq;shape='square';bg='transparent';refreshButtons();drawEditor();
+  }
+  async function pickAt(x,y){
+    if(picking||!base)return;picking=true;const run=pickRun;
+    pickInfo.textContent='⏳ در حال تشخیص…';
+    try{
+      const seg=await loadSegmenter();
+      if(run!==pickRun)return;
+      const res=seg.segment(base,{keypoint:{x,y}}),ms=res.confidenceMasks;
+      picks.push(Float32Array.from(ms[ms.length-1].getAsFloat32Array()));res.close();
+      pickInfo.textContent='برای اضافه کردن بخش دیگر، رویش بزن.';
+      applyPicks();
+    }catch(e){console.error(e);pickInfo.textContent='تشخیص هوشمند بارگذاری نشد؛ اینترنت را چک کن و دوباره لمس کن.'}
+    finally{picking=false}
+  }
+  function startPicking(img){
+    original=img;picks=[];pickRun++;
+    const k=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+    base=document.createElement('canvas');base.width=Math.round(img.naturalWidth*k);base.height=Math.round(img.naturalHeight*k);
+    base.getContext('2d').drawImage(img,0,0,base.width,base.height);
+    pickCanvas.width=base.width;pickCanvas.height=base.height;drawPick();
+    pickInfo.textContent='روی هر چیزی که می‌خوای بریده بشه بزن.';
+    loadSegmenter().catch(()=>{});
+  }
+  pickCanvas.onclick=e=>{const r=pickCanvas.getBoundingClientRect();pickAt((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)};
   const shapeBtns=h('div',{class:'grid',style:'grid-template-columns:repeat(3,minmax(0,1fr));gap:7px'});
   const bgBtns=h('div',{class:'grid',style:'grid-template-columns:repeat(4,minmax(0,1fr));gap:7px'});
   let bg='transparent';
@@ -2112,6 +2177,8 @@ function PremiumEmojiScreen(){
   );
   refreshButtons();
   editor.replaceChildren(h('h3',{},'🎨 ویرایش و برش عکس'),h('div',{class:'sub'},'برای جابه‌جایی عکس، آن را داخل پیش‌نمایش با انگشت بکش. پس‌زمینه شفاف هم قابل انتخاب است.'),
+    h('div',{class:'sub',style:'margin:12px 0 0'},'✂️ برش هوشمند'),pickCanvas,pickInfo,
+    h('div',{class:'row2',style:'gap:8px;margin-top:8px'},button('↶ حذف آخرین انتخاب',()=>{if(picks.length&&!picking){picks.pop();applyPicks()}}),button('کل عکس',()=>{if(!picking){picks=[];applyPicks()}})),
     h('div',{class:'sub',style:'margin:10px 0 6px'},'شکل برش'),shapeBtns,
     h('div',{class:'sub',style:'margin:12px 0 6px'},'پس‌زمینه'),bgBtns,
     rangeWrap,
@@ -2130,7 +2197,7 @@ function PremiumEmojiScreen(){
       mediaKind=isVideo?'video':'static';mediaUrl=URL.createObjectURL(f);
       if(isVideo){mediaDataUrl=src;const v=h('video',{src:mediaUrl,muted:true,loop:true,autoplay:true,playsInline:true,style:'width:180px;height:180px;object-fit:contain'});preview.replaceChildren(v);editor.classList.add('hid');v.play().catch(()=>{});status.textContent='ویدیوی انتخاب‌شده • خروجی ۱۰۰×۱۰۰ • حداکثر ۳ ثانیه • بدون صدا'}
       else{
-        sourceImage=new Image();sourceImage.onload=()=>{imageReady=true;preview.replaceChildren(canvas);zoom=1;rotation=0;brightness=100;contrast=100;offsetX=0;offsetY=0;bg='transparent';refreshButtons();drawEditor();editor.classList.remove('hid');status.textContent='عکس آماده ویرایش است؛ برش دایره‌ای، مربعی، گوشه‌گرد و تنظیمات تصویر فعال شد.'};
+        sourceImage=new Image();sourceImage.onload=()=>{imageReady=true;preview.replaceChildren(canvas);zoom=1;rotation=0;brightness=100;contrast=100;offsetX=0;offsetY=0;bg='transparent';refreshButtons();startPicking(sourceImage);drawEditor();editor.classList.remove('hid');status.textContent='عکس آماده ویرایش است؛ برش دایره‌ای، مربعی، گوشه‌گرد و تنظیمات تصویر فعال شد.'};
         sourceImage.onerror=()=>{throw new Error('باز کردن تصویر ناموفق بود')};sourceImage.src=mediaUrl;
       }
     }catch(e){file.value='';mediaDataUrl='';mediaKind='';clearPreview();toast(e.message||'پردازش فایل ناموفق بود.',1)}
