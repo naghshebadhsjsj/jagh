@@ -8566,7 +8566,7 @@ def _guide_sections() -> list:
         _gq("🎓 تحصیل و درس", "<code>تحصیل</code> جدول مدرک‌ها\n<code>درس</code> هر ۶ دقیقه و ۴۵ ثانیه یه سوال از تاریخ، ریاضی و هوش، ادبیات، علم و دانش یا اطلاعات عمومی؛ هر جواب ۲ تا ۴ واحد داره و جواب اشتباه ۱ واحد."),
         _gq(f"{JM_CE} پروفیت", f"<code>پروفیت</code>\n۵٪ درآمد شیفت کاری (کار) و پول بوس و بغل میره تو پروفیت (ظرفیت {JM_CAP:,} تومن). با نوشتن این کلمه همه‌ش میره تو کیف پولت؛ حداقل {JM_MIN:,} تومن باید توش باشه. وقتی پر بشه پول جدید جا نمیشه، پس به موقع برداشت کن. وضعیتش تو پنل «خودم» هم دیده میشه."),
         _gq("🎖 پنل شخصی", "<code>خودم</code>\nبانک، خلاف، ماشینم، کازینو، قدرت‌ها و تنظیمات (تغییر جنسیت، راهنما، انتقال اکانت) رو از اینجا باز می‌کنی. کاراکتر و شغل و دارایی‌ت هم همین‌جا نوشته میشه."),
-        _gq(f"{POWERS_CE} قدرت‌ها", "از پنل «خودم» ← قدرت‌ها: هوش، ارتقا و تجهیزات (نارنجک و بمب اتم برای باس: ریپلای روی باس + <code>جینگو نارنجک</code> / <code>جینگو بمب اتم</code>)."),
+        _gq(f"{POWERS_CE} قدرت‌ها", "از پنل «خودم» ← قدرت‌ها: هوش، ارتقا."),
         _gq(f"{POWERS_CE} ارتقا", "<code>ارتقا</code>\n۵ مسیر دارد: هکری، امنیت، زور، جذبه و زرنگی؛ هر مسیر ۴ سطح و هر سطح یه مهارت تازه. دستور هر مهارت رو با <code>جینگو</code> یا ساده بنویس (مثلا <code>جینگو فایروال</code> یا <code>فایروال</code>)؛ ↩️ یعنی اول روی پیام طرف ریپلای کن."),
         _gq(f"{HAND_CE} هوش", "<code>هوش</code>\n۵ سطح ارتقا داره و روی قدرت هوش اثر می‌ذاره؛ زمان کلاس طبق زمان‌بندی ثابت ۶:۴۵ است."),
         _gq("🏦 بانک", f"<code>بانک</code>\n<code>واریز 100m</code> (کارمزد {BANK_FEE:,} تومن)\n<code>برداشت 100m</code> (بدون کارمزد)\n{BANK_INTEREST_RATE_PCT}٪ سود هر ۱۲ ساعت روی موجودی بانک؛ مقدار سود بعدی تو پنل بانک نوشته میشه."),
@@ -9484,7 +9484,7 @@ def _guide_sections_t(lang: str) -> list:
             _gq("🎓 Study & lessons", "<code>تحصیل</code> degrees table\n<code>درس</code> every 6 min 45 s one question from history, math & IQ, literature, science or general knowledge; each correct answer gives 2–4 units, a wrong one costs 1 unit."),
             _gq(f"{JM_CE} Profit", f"<code>پروفیت</code>\n5% of shift income (work) and hug/kiss money goes into your profit (capacity {JM_CAP:,} toman). Typing this word moves it all into your wallet; at least {JM_MIN:,} toman must be in it. When it's full new money doesn't fit, so collect on time. It is also shown in the «خودم» panel."),
             _gq("🎖 Personal panel", "<code>خودم</code>\nOpens bank, crimes, my car, casino, powers and settings (change gender, guide, account transfer, language). Your character, job and assets are written here too."),
-            _gq(f"{POWERS_CE} Powers", "From the «خودم» panel ← Powers: intelligence, upgrades (ارتقا) and equipment (grenade and atom bomb for the boss: reply to the boss + <code>جینگو نارنجک</code> / <code>جینگو بمب اتم</code>)."),
+            _gq(f"{POWERS_CE} Powers", "From the «خودم» panel ← Powers: intelligence, upgrades (ارتقا)."),
             _gq(f"{POWERS_CE} Upgrades", "<code>ارتقا</code>\n5 paths: hacker, security, force, charm and cunning; each has 4 levels and every level unlocks a new skill. Type a skill with or without <code>جینگو</code> (e.g. <code>جینگو فایروال</code> or <code>فایروال</code>); ↩️ means reply to the target first."),
             _gq(f"{HAND_CE} Intelligence", "<code>هوش</code>\nHas 5 upgrade levels and affects the intelligence power; class time follows the fixed 6:45 schedule."),
             _gq("🏦 Bank", f"<code>بانک</code>\n<code>واریز 100m</code> (fee {BANK_FEE:,} toman)\n<code>برداشت 100m</code> (no fee)\n{BANK_INTEREST_RATE_PCT}% interest every 12 hours on the bank balance; the next interest amount is shown in the bank panel."),
@@ -9515,7 +9515,7 @@ def _guide_sections_t(lang: str) -> list:
         _gq("🎓 Учёба и уроки", "<code>تحصیل</code> таблица дипломов\n<code>درس</code> каждые 6 мин 45 с один вопрос по истории, математике и IQ, литературе, науке или общим знаниям; верный ответ даёт 2–4 единицы, неверный отнимает 1."),
         _gq(f"{JM_CE} Профит", f"<code>پروفیت</code>\n5% дохода со смены (работа) и деньги за поцелуи/объятия попадают в профит (лимит {JM_CAP:,} томан). Это слово переводит всё в кошелёк; нужно минимум {JM_MIN:,} томан. Когда профит полон, новые деньги не помещаются, так что забирайте вовремя. Он виден и в панели «خودم»."),
         _gq("🎖 Личная панель", "<code>خودم</code>\nОткрывает банк, преступления, мою машину, казино, способности и настройки (смена пола, справка, перенос аккаунта, язык). Здесь же написаны персонаж, работа и имущество."),
-        _gq(f"{POWERS_CE} Способности", "Из панели «خودم» ← Способности: интеллект, улучшения (ارتقا) и снаряжение (граната и атомная бомба для босса: ответ на босса + <code>جینگو نارنجک</code> / <code>جینگو بمب اتم</code>)."),
+        _gq(f"{POWERS_CE} Способности", "Из панели «خودم» ← Способности: интеллект, улучшения (ارتقا)."),
         _gq(f"{POWERS_CE} Улучшения", "<code>ارتقا</code>\n5 путей: хакер, безопасность, сила, обаяние и хитрость; в каждом 4 уровня, и каждый открывает новый навык. Пишите навык с <code>جینگو</code> или без (например <code>جینگو فایروال</code> или <code>فایروال</code>); ↩️ значит сначала ответьте на сообщение цели."),
         _gq(f"{HAND_CE} Интеллект", "<code>هوش</code>\nИмеет 5 уровней улучшения и влияет на способность интеллекта; время урока по фиксированному расписанию 6:45."),
         _gq("🏦 Банк", f"<code>بانک</code>\n<code>واریز 100m</code> (комиссия {BANK_FEE:,} томан)\n<code>برداشت 100m</code> (без комиссии)\n{BANK_INTEREST_RATE_PCT}% прибыли каждые 12 часов на остаток в банке; сумма следующей прибыли указана в панели банка."),
@@ -9830,7 +9830,7 @@ async def self_panel_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "powers":
         rows = [[btn("هوش", "success", icon=EID_HAND, callback_data=f"sp:hand:{uid}"),
                  btn("ارتقا", "success", icon=EMOJI_IDS.get(("level", 3)), callback_data=f"sk:home:{uid}")],
-                [btn("🧰 تجهیزات", "danger", callback_data=f"eq:home:{uid}")]] + back
+                ] + back
         await _sp_edit_text(q, B(f"{POWERS_CE} قدرت‌ها\n\nیکی از قدرت‌هات رو انتخاب کن:"), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(rows)); return
     if action == "hand":
         row=await get_user(uid); level=int(row.get('hand_level',0) or 0); cooldown=EDU_COOLDOWN
@@ -35823,7 +35823,7 @@ def _is_bot_text_command(text: str) -> bool:
         "خودمایناروببین", "خودم", "پنلمن", "پنلشخصی", "دست", "بانک",
         "خونه", "خانه", "املاک", "ازدواج", "خواستگاری", "همسرم", "خانواده", "شجرهنامه", "پولتوجیبی", "ترکخانواده", "عاق", "فرزندخواندگی", "فرزندخوندگی", "جینگوفرزندخواندگی", "جینگوفرزندخوندگی", "جینگوفرزندخونده", "جینگوفرزندخوانده", "جینگوشجرهنامه", "درختخانواده",
         "خانوادهزنم", "خانوادههمسرم", "خلاف", "سرقت", "جینگوسرقت", "دوئلدرسی", "دوئلدرس",
-        "جینگونارنجک", "جینگوبمباتم", "پت", "پتنوازش", "پتغذا", "پتگردش", "جینگوپت", "جینگونوازش", "جینگوغذا", "جینگوگردش", "نوازش", "غذا", "گردش", "کازینو", "جینگوکافه", "کافهجینگو", "جینگودعوتبهکافه", "جینگودعوتکافه", "casino", "فروشگاه", "سکس", "موشک", "کراش",
+        "پت", "پتنوازش", "پتغذا", "پتگردش", "جینگوپت", "جینگونوازش", "جینگوغذا", "جینگوگردش", "نوازش", "غذا", "گردش", "کازینو", "جینگوکافه", "کافهجینگو", "جینگودعوتبهکافه", "جینگودعوتکافه", "casino", "فروشگاه", "سکس", "موشک", "کراش",
         "قهر", "آشتی", "اشتی", "بغل", "بقل", "بوس", "بوش", "هدیه", "هدیهها", "gifts", "gift",
         "جینگوبورس", "جینگوصرافی", "جینگوترید", "بورس", "صرافی", "ترید", "پرتفوی", "پرتفویمن", "جینگوپرتفوی",
         "کاروانسرا", "جینگوکاروانسرا", "کاروان", "جینگوکاروان", "معدن", "جینگومعدن", "انبار", "جینگوانبار",
@@ -41009,7 +41009,8 @@ BOSS_ACTIVE_WINDOW = 6 * 3600  # فقط گروه‌هایی که تو این م�
 BOSS_TICK = 4                  # هر چند ثانیه یه بار پیام غول آپدیت میشه (جلوگیری از لیمیت تلگرام)
 BOSS_WORDS = {"شلیک", "شلیککن", "شلیکنابودش", "شلیکنابودکن"}
 BOSS_SPAWN_WORDS = {"باس", "غول", "باسفایت", "شروعباس"}   # فقط پشتیبان‌ها: ظاهر کردن فوری غول
-BOSSES = [   # file = ویدیوی انیمیشنی یا عکس غول (کنار bot.py یا تو پوشه‌ی boss_media) — از ضعیف به قوی؛ آخری قوی‌ترینه
+OLD_BOSSES = [   # غیرفعال (برای برگردوندن: BOSSES = OLD_BOSSES)
+    # file = ویدیوی انیمیشنی یا عکس غول (کنار bot.py یا تو پوشه‌ی boss_media) — از ضعیف به قوی؛ آخری قوی‌ترینه
     {"file": "boss_milk.mp4",      "name": "پاکت شیر نابودگر",       "hp": 2_000, "pool": 500_000},
     {"file": "boss_banana.mp4",    "name": "موزِ زورگو",              "hp": 2_800, "pool": 1_000_000},
     {"file": "boss_ice.mp4",       "name": "غول یخی",                 "hp": 3_500, "pool": 1_500_000},
@@ -41021,6 +41022,21 @@ BOSSES = [   # file = ویدیوی انیمیشنی یا عکس غول (کنار
     {"file": "boss_bloodmoon.jpg", "name": "ارباب ماه خونین",        "hp": 8_800, "pool": 4_800_000},
     {"file": "boss_dragon.jpg",    "name": "اژدهای سه‌سر",            "hp": 10_000, "pool": 5_500_000},   # آخرین باس
 ]
+BOSSES = [   # باس‌های زمستونی (عکس‌ها تو پوشه‌ی boss_media)
+    {"file": "boss_w_snowking.jpg", "name": "پادشاه آدم‌برفی", "hp": 1200, "pool": 700000},
+    {"file": "boss_w_yeti.jpg", "name": "یتی غارنشین", "hp": 1500, "pool": 1300000},
+    {"file": "boss_w_wolf.jpg", "name": "گرگ یخ‌یال", "hp": 1800, "pool": 2000000},
+    {"file": "boss_w_mammoth.jpg", "name": "ماموت قندیلی", "hp": 2200, "pool": 2700000},
+    {"file": "boss_w_knight.jpg", "name": "شوالیه‌ی اسکلتی یخ‌زده", "hp": 2500, "pool": 3300000},
+    {"file": "boss_w_blizzard.jpg", "name": "روح کولاک", "hp": 2900, "pool": 4000000},
+    {"file": "boss_w_golem.jpg", "name": "گولم یخی", "hp": 3300, "pool": 4700000},
+    {"file": "boss_w_queen.jpg", "name": "ملکه‌ی برف", "hp": 3700, "pool": 5500000},
+    {"file": "boss_w_dragon.jpg", "name": "اژدهای یخی", "hp": 4100, "pool": 6300000},
+    {"file": "boss_w_yalda.jpg", "name": "دیو شب یلدا", "hp": 4500, "pool": 7500000},
+]
+BOSS_TOP_BALLS = (20, 10, 5)   # گوله‌ی جایزه‌ی نفر اول تا سوم
+BOSS_LAST_BALLS = 25           # گوله‌ی ضربه‌ی آخر
+SNOW_DMG = (30, 60)   # آسیب هر گوله برفی (هر لول دست ۱ واحد اضافه)
 # نوار جون غول از ست‌های نوار پروفیت ساخته میشه؛ ست قرمز خواستی این خط رو عوض کن
 BAR_SETS["boss"] = BAR_SETS["jm"]
 BAR_CAP_KEY["boss"] = "boss"
@@ -41117,7 +41133,7 @@ async def _boss_caption(chat_id: int, f, state: str = "active", extra: str = "")
         left = max(0, int(f["ends_at"] - time.time()))
         head = f"{BOSS_SKULL_CE} غول «{b['name']}» ظاهر شد! {BOSS_SKULL_CE}"
         foot = (f"{SWORDS_CE} روی همین پیام ریپلای کن و بنویس: «شلیک»\n"
-                f"هر نفر هر {BOSS_HIT_CD} ثانیه یه شلیک ({BOSS_ENERGY_COST:g} انرژی)")
+                f"هر نفر هر {BOSS_HIT_CD} ثانیه یه شلیک (هر شلیک یه گوله برفی ❄️)")
         timer = f"{HG_CE} مهلت: {_duration_fa(left)}\n"
     elif state == "dead":
         head = f"☠️ غول «{b['name']}» نابود شد! 🎉"
@@ -41192,11 +41208,17 @@ async def _boss_finish_kill(bot, chat_id: int, last_uid: int):
             for uid, amt in pay.items():
                 await c.execute("UPDATE users SET balance = balance + $1::bigint WHERE user_id = $2::bigint", amt, uid)
     names = {int(h["user_id"]): (h["name"] or "ناشناس") for h in hits}
+    await _sm_init()
+    balls = {int(h["user_id"]): n for h, n in zip(hits[:3], BOSS_TOP_BALLS)}
+    balls[last_uid] = balls.get(last_uid, 0) + BOSS_LAST_BALLS
+    for uid, n in balls.items():
+        await pool.execute("INSERT INTO snowmen (user_id, name, balls) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET balls = snowmen.balls + $3",
+                           uid, names.get(uid, ""), n)
     medals = ("🥇", "🥈", "🥉")
-    lines = [f"{medals[i]} {html.escape(names[int(h['user_id'])])} — {int(h['damage']):,} آسیب | {MONEY_CE} {pay[int(h['user_id'])]:,} تومان" for i, h in enumerate(hits[:3])]
+    lines = [f"{medals[i]} {html.escape(names[int(h['user_id'])])} — {int(h['damage']):,} آسیب | {MONEY_CE} {pay[int(h['user_id'])]:,} تومان | ❄️ {BOSS_TOP_BALLS[i]}" for i, h in enumerate(hits[:3])]
     last_name = html.escape(names.get(last_uid, "ناشناس"))
     text = B(f"☠️ {BOSSES[f['idx']]['name']} نابود شد! {TROPHY_CE}\n\n" + "\n".join(lines) +
-             f"\n\n🎯 ضربه‌ی آخر: {last_name} (پاداش ویژه)\n👥 شرکت‌کننده‌ها: {len(hits)} نفر\n{MONEY_CE} همه‌ی پاداش‌ها واریز شد!")
+             f"\n\n🎯 ضربه‌ی آخر: {last_name} (❄️ {BOSS_LAST_BALLS} گوله)\n👥 شرکت‌کننده‌ها: {len(hits)} نفر\n{MONEY_CE} همه‌ی پاداش‌ها واریز شد!")
     await _boss_edit(bot, chat_id, "dead")
     try:
         await bot.send_message(chat_id, text, parse_mode="HTML", reply_to_message_id=f["msg_id"] or None)
@@ -41230,18 +41252,19 @@ async def boss_hit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
             _BOSS_WARNED[key] = now
             await msg.reply_text(B(f"{HG_CE} تفنگت داغه! {int(wait) + 1} ثانیه صبر کن."), parse_mode="HTML")
         return True
-    en = await pool.fetchval("UPDATE users SET energy = energy - $1::double precision WHERE user_id = $2::bigint AND energy >= $1::double precision RETURNING energy", BOSS_ENERGY_COST, user.id)
-    if en is None:
-        await msg.reply_text(B(f"{ce('energy', 1, '⚡')} انرژیت تموم شده! با بغل، بوس یا هدیه انرژی بگیر."), parse_mode="HTML")
+    await _sm_init()
+    left = await pool.fetchval("UPDATE snowmen SET balls = balls - 1 WHERE user_id = $1::bigint AND balls >= 1 RETURNING balls", user.id)
+    if left is None:
+        await msg.reply_text(B("❄️ گوله برفی نداری! بنویس «آدم برفی» و گوله برداشت کن."), parse_mode="HTML")
         return True
     _BOSS_LAST_HIT[key] = now
-    dmg = random.randint(120, 220) + int(row.get("hand_level", 0) or 0) * 4
+    dmg = random.randint(*SNOW_DMG) + int(row.get("hand_level", 0) or 0)
     crit = random.random() < 0.12
     if crit:
         dmg *= 2
     new_hp = await pool.fetchval("UPDATE boss_fights SET hp = GREATEST(hp - $2::bigint, 0), last_hitter = $3::bigint WHERE chat_id=$1 AND status='active' AND hp > 0 RETURNING hp", chat_id, dmg, user.id)
     if new_hp is None:
-        await pool.execute("UPDATE users SET energy = LEAST(energy + $1::double precision, $2::double precision) WHERE user_id = $3::bigint", BOSS_ENERGY_COST, ENERGY_MAX, user.id)
+        await pool.execute("UPDATE snowmen SET balls = balls + 1 WHERE user_id = $1::bigint", user.id)
         return True
     await pool.execute("INSERT INTO boss_hits (chat_id, user_id, name, damage, hits) VALUES ($1,$2,$3,$4,1) ON CONFLICT (chat_id, user_id) DO UPDATE SET damage = boss_hits.damage + $4, hits = boss_hits.hits + 1, name = $3",
                        chat_id, user.id, user.full_name, dmg)
@@ -41257,116 +41280,13 @@ async def boss_hit(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
         crit_txt = " (ضربه‌ی بحرانی!)" if crit else ""
         try:
             await msg.reply_text(
-                B(f"{html.escape(user.full_name)} به {boss_name} شلیک کرد "
+                B(f"{html.escape(user.full_name)} یه گوله برفی به {boss_name} زد "
                   f'<tg-emoji emoji-id="5307744619033795130">💥</tg-emoji> {dmg:,} آسیب زد{crit_txt}\n'
-                  f'<tg-emoji emoji-id="5255751656208875797">❤️</tg-emoji> جان باقی مانده باس: {int(new_hp):,}'),
+                  f'<tg-emoji emoji-id="5255751656208875797">❤️</tg-emoji> جان باقی مانده باس: {int(new_hp):,}\n❄️ گوله‌هات: {int(left):,}'),
                 parse_mode="HTML")
         except Exception:
             pass
     return True
-
-
-# ───────── تجهیزات (قدرت‌ها ← تجهیزات): نارنجک و بمب اتم برای باس‌ها ─────────
-# ریپلای روی پیام باس + «جینگو نارنجک» / «جینگو بمب اتم». نارنجک: خرید روزانه تا ۵ تا. بمب اتم: استفاده‌ی روزانه تا ۲ بار؛ هر بار ۲۵ انرژی
-# از اعضای همون گروه که تو یک ساعت اخیر کار (شیفت) کردن کم میشه.
-GRENADE_EID = "4956691726178715098"
-ATOM_EID = "4956215710658331316"
-GRENADE_CE = f'<tg-emoji emoji-id="{GRENADE_EID}">💣</tg-emoji>'
-ATOM_CE = f'<tg-emoji emoji-id="{ATOM_EID}">☢️</tg-emoji>'
-GRENADE_PRICE = 1_000_000
-GRENADE_DAILY_BUY = 5
-GRENADE_DMG = (600, 1000)
-ATOM_PRICE = 500_000_000
-ATOM_DAILY_USE = 2
-ATOM_DMG = (3500, 4500)
-ATOM_ENERGY_HIT = 25.0
-ATOM_WORK_WINDOW = 3600
-
-
-def _eq_row_today(row):
-    day = _spy_day_key()
-    same = row["eq_day"] == day
-    return day, (int(row["gren_bought"] or 0) if same else 0), (int(row["atom_used"] or 0) if same else 0)
-
-
-def _eq_panel(row, uid: int, qty: int = 1):
-    day, bought, used = _eq_row_today(row)
-    left = max(0, GRENADE_DAILY_BUY - bought)
-    qty = max(1, min(qty, max(left, 1)))
-    text = (f"🧰 <b>تجهیزات</b>\n\n"
-            f"{GRENADE_CE} <b>نارنجک</b> — {GRENADE_PRICE:,} تومن\nموجودی: <b>{int(row['grenades'] or 0)}</b> | امروز خریدی: <b>{bought}/{GRENADE_DAILY_BUY}</b>\n\n"
-            f"{ATOM_CE} <b>بمب اتم</b> — {ATOM_PRICE:,} تومن\nموجودی: <b>{int(row['atoms'] or 0)}</b> | امروز استفاده کردی: <b>{used}/{ATOM_DAILY_USE}</b>\n"
-            f"هر بار که استفاده بشه، ۲۵ انرژی از اعضای همون گروه که تو یک ساعت اخیر کار کردن کم میشه.\n\n"
-            f"روی پیام باس ریپلای کن و بنویس <code>جینگو نارنجک</code> یا <code>جینگو بمب اتم</code>.")
-    rows = [
-        [btn("➖", "danger", callback_data=f"eq:q:{uid}:{max(1, qty - 1)}"),
-         btn(f"{qty} تا — {qty * GRENADE_PRICE:,}", None, callback_data=f"eq:noop:{uid}"),
-         btn("➕", "success", callback_data=f"eq:q:{uid}:{min(max(left, 1), qty + 1)}")],
-        [btn("خرید نارنجک", "success", icon=GRENADE_EID, callback_data=f"eq:g:{uid}:{qty}"),
-         btn("خرید بمب اتم", "danger", icon=ATOM_EID, callback_data=f"eq:a:{uid}")],
-        [btn("🔙 برگشت به قدرت‌ها", "primary", icon=EID_BACK, callback_data=f"sp:powers:{uid}")],
-    ]
-    return text, InlineKeyboardMarkup(rows)
-
-
-async def equip_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    p = q.data.split(":")
-    try:
-        act, uid = p[1], int(p[2])
-    except (IndexError, ValueError):
-        await q.answer(); return
-    if q.from_user.id != uid:
-        await q.answer("این پنل مال شما نیست.", show_alert=True); return
-    if act == "noop":
-        await q.answer(); return
-    await upsert_user(uid, q.from_user.full_name)
-    alert = None
-    qty = 1
-    if act == "q":
-        try:
-            qty = int(p[3])
-        except (IndexError, ValueError):
-            qty = 1
-    elif act in ("g", "a"):
-        n = 1
-        if act == "g":
-            try:
-                n = max(1, int(p[3]))
-            except (IndexError, ValueError):
-                n = 1
-        async with pool.acquire() as c:
-            async with c.transaction():
-                r = await c.fetchrow("SELECT balance, grenades, atoms, eq_day, gren_bought, atom_used FROM users WHERE user_id=$1 FOR UPDATE", uid)
-                day, bought, used = _eq_row_today(r)
-                if act == "g":
-                    left = GRENADE_DAILY_BUY - bought
-                    if left <= 0:
-                        alert = f"سقف خرید روزانه‌ی نارنجک ({GRENADE_DAILY_BUY} تا) پر شده؛ فردا دوباره بیا."
-                    elif n > left:
-                        alert = f"امروز فقط {left} نارنجک دیگه می‌تونی بخری."
-                    elif int(r["balance"] or 0) < n * GRENADE_PRICE:
-                        alert = f"موجودی جیبت کافی نیست؛ {n * GRENADE_PRICE:,} تومن لازمه."
-                    else:
-                        await c.execute("UPDATE users SET balance=balance-$1, grenades=grenades+$2, eq_day=$3, gren_bought=$4, atom_used=$5 WHERE user_id=$6",
-                                        n * GRENADE_PRICE, n, day, bought + n, used, uid)
-                        alert = f"{n} نارنجک خریدی! 💣"
-                else:
-                    if int(r["balance"] or 0) < ATOM_PRICE:
-                        alert = f"موجودی جیبت کافی نیست؛ {ATOM_PRICE:,} تومن لازمه."
-                    else:
-                        await c.execute("UPDATE users SET balance=balance-$1, atoms=atoms+1, eq_day=$2, gren_bought=$3, atom_used=$4 WHERE user_id=$5",
-                                        ATOM_PRICE, day, bought, used, uid)
-                        alert = "بمب اتم خریدی! ☢️"
-        qty = 1
-    await q.answer(alert, show_alert=bool(alert)) if alert else await q.answer()
-    row = await get_user(uid)
-    text, kb = _eq_panel(row, uid, qty)
-    try:
-        await _sp_edit_text(q, B(text), parse_mode="HTML", reply_markup=kb)
-    except Exception as e:
-        if "not modified" not in str(e).lower():
-            log.warning("equip panel edit failed", exc_info=True)
 
 
 async def _eq_say(msg, text: str):
@@ -41376,91 +41296,9 @@ async def _eq_say(msg, text: str):
         return await msg.reply_text(B(re.sub(r"<tg-emoji[^>]*>(.*?)</tg-emoji>", r"\1", text)), parse_mode="HTML")
 
 
-async def boss_equip_use(update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str) -> bool:
-    """kind: 'g' نارنجک | 'a' بمب اتم. ریپلای روی پیام باس لازمه."""
-    msg, user = update.effective_message, update.effective_user
-    chat_id = msg.chat_id
-    f = await pool.fetchrow("SELECT * FROM boss_fights WHERE chat_id=$1", chat_id)
-    rep = msg.reply_to_message
-    if not rep or not f or f["status"] != "active" or rep.message_id != f["msg_id"]:
-        await _eq_say(msg, "برای استفاده از تجهیزات باید روی پیام باسِ فعال ریپلای کنی.")
-        return True
-    now = time.time()
-    if f["ends_at"] <= now or f["hp"] <= 0:
-        return True
-    await upsert_user(user.id, user.full_name)
-    day = _spy_day_key()
-    reason = None
-    async with pool.acquire() as c:
-        async with c.transaction():
-            r = await c.fetchrow("SELECT grenades, atoms, eq_day, gren_bought, atom_used, started FROM users WHERE user_id=$1 FOR UPDATE", user.id)
-            _d, bought, used = _eq_row_today(r)
-            if not r["started"]:
-                reason = "اول ربات رو تو پی‌وی استارت کن بعد بیا!"
-            elif kind == "g":
-                if int(r["grenades"] or 0) <= 0:
-                    reason = f"نارنجک نداری! از «خودم» ← قدرت‌ها ← تجهیزات بخرش ({GRENADE_PRICE:,} تومن)."
-                else:
-                    await c.execute("UPDATE users SET grenades=grenades-1, eq_day=$1, gren_bought=$2, atom_used=$3 WHERE user_id=$4", day, bought, used, user.id)
-            else:
-                if int(r["atoms"] or 0) <= 0:
-                    reason = f"بمب اتم نداری! از «خودم» ← قدرت‌ها ← تجهیزات بخرش ({ATOM_PRICE:,} تومن)."
-                elif used >= ATOM_DAILY_USE:
-                    reason = f"امروز {ATOM_DAILY_USE} بمب اتم استفاده کردی؛ سقف روزانه پر شده."
-                else:
-                    await c.execute("UPDATE users SET atoms=atoms-1, eq_day=$1, gren_bought=$2, atom_used=$3 WHERE user_id=$4", day, bought, used + 1, user.id)
-    if reason:
-        await _eq_say(msg, reason)
-        return True
-    lo, hi = GRENADE_DMG if kind == "g" else ATOM_DMG
-    dmg = random.randint(lo, hi)
-    new_hp = await pool.fetchval("UPDATE boss_fights SET hp = GREATEST(hp - $2::bigint, 0), last_hitter = $3::bigint WHERE chat_id=$1 AND status='active' AND hp > 0 RETURNING hp", chat_id, dmg, user.id)
-    if new_hp is None:   # باس همون لحظه مرد/فرار کرد: تجهیزات برمی‌گرده
-        if kind == "g":
-            await pool.execute("UPDATE users SET grenades=grenades+1 WHERE user_id=$1", user.id)
-        else:
-            await pool.execute("UPDATE users SET atoms=atoms+1, atom_used=GREATEST(atom_used-1,0) WHERE user_id=$1", user.id)
-        return True
-    await pool.execute("INSERT INTO boss_hits (chat_id, user_id, name, damage, hits) VALUES ($1,$2,$3,$4,1) ON CONFLICT (chat_id, user_id) DO UPDATE SET damage = boss_hits.damage + $4, hits = boss_hits.hits + 1, name = $3",
-                       chat_id, user.id, user.full_name, dmg)
-    boss_name = html.escape(BOSSES[f["idx"]]["name"])
-    uname = html.escape(user.full_name)
-    if kind == "g":
-        text = f"{GRENADE_CE} {uname} یه نارنجک به {boss_name} پرتاب کرد و {dmg:,} آسیب زد!\n❤️ جان باقی مانده باس: {int(new_hp):,}"
-    else:
-        cand = [int(r["user_id"]) for r in await pool.fetch(
-            "SELECT user_id FROM users WHERE last_shift >= $1::double precision AND user_id <> $2::bigint LIMIT 300", now - ATOM_WORK_WINDOW, user.id)]
-
-        async def _is_member(uid_: int) -> bool:   # فقط اعضای همین گروه
-            try:
-                m_ = await context.bot.get_chat_member(chat_id, uid_)
-            except Exception:
-                return False
-            st_ = str(getattr(m_, "status", ""))
-            return st_ in ("creator", "administrator", "member") or (st_ == "restricted" and getattr(m_, "is_member", False))
-
-        flags = await asyncio.gather(*(_is_member(u_) for u_ in cand)) if cand else []
-        victims = [u_ for u_, ok_ in zip(cand, flags) if ok_]
-        hit_n = 0
-        if victims:
-            hit_n = await pool.fetchval(
-                "WITH u AS (UPDATE users SET energy = GREATEST(energy - $1::double precision, 0) WHERE user_id = ANY($2::bigint[]) RETURNING 1) SELECT count(*) FROM u",
-                ATOM_ENERGY_HIT, victims)
-        text = (f"{ATOM_CE} {uname} بمب اتم رو روی {boss_name} انداخت و {dmg:,} آسیب زد!\n❤️ جان باقی مانده باس: {int(new_hp):,}\n"
-                f"⚡ انفجار {int(ATOM_ENERGY_HIT)} انرژی از {int(hit_n or 0)} نفر که تو یک ساعت اخیر کار کرده بودن کم کرد!")
-    await _eq_say(msg, text)
-    if new_hp <= 0:
-        await _boss_finish_kill(context.bot, chat_id, user.id)
-    else:
-        _BOSS_DIRTY.add(chat_id)
-    return True
-
-
 async def boss_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
     key = _word_key(text)
     user, msg = update.effective_user, update.effective_message
-    if key in ("جینگونارنجک", "جینگوبمباتم", "جینگوبمباتمی"):
-        return await boss_equip_use(update, context, "g" if key == "جینگونارنجک" else "a")
     if key in BOSS_SPAWN_WORDS and not msg.reply_to_message and has_perm(user.id, "panel"):
         if not await boss_group_allowed(context.bot, msg.chat_id):
             await msg.reply_text(BP(f"غول فقط تو گروه‌های {BOSS_MIN_MEMBERS} عضو به بالا میاد؛ این گروه کمتر از اینه."), parse_mode="HTML")
@@ -44780,18 +44618,138 @@ def _sm_pending(r) -> int:
     return max(0, int((time.time() - r["last_ball"]) // _sm_interval(r["lvl"])))
 
 
+_SM_READY = False
+
+
 async def _sm_init():
+    global _SM_READY
+    if _SM_READY:
+        return
     await pool.execute("CREATE TABLE IF NOT EXISTS snowmen (user_id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', stage INT NOT NULL DEFAULT 0, built_at DOUBLE PRECISION NOT NULL DEFAULT 0, owned TEXT NOT NULL DEFAULT '', worn TEXT NOT NULL DEFAULT '')")
+    await pool.execute("CREATE TABLE IF NOT EXISTS snowman_checkin (user_id BIGINT PRIMARY KEY, days INT NOT NULL DEFAULT 0, last_day TEXT NOT NULL DEFAULT '')")
     await pool.execute("CREATE TABLE IF NOT EXISTS snowman_likes (owner_id BIGINT NOT NULL, liker_id BIGINT NOT NULL, PRIMARY KEY(owner_id, liker_id))")
     await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS lvl INT NOT NULL DEFAULT 1")
     await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS balls BIGINT NOT NULL DEFAULT 0")
     await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS last_ball DOUBLE PRECISION NOT NULL DEFAULT 0")
     # آدم‌برفی‌هایی که از قبل کامل بودن از همین الان تولید رو شروع می‌کنن
     await pool.execute("UPDATE snowmen SET last_ball=$1 WHERE stage>=3 AND last_ball=0", time.time())
+    await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS made BIGINT NOT NULL DEFAULT 0")
+    await pool.execute("UPDATE snowmen SET made=balls WHERE made=0 AND balls>0")
+    _SM_READY = True
 
 
 def _sm_set(text: str) -> set:
     return {x for x in (text or "").split(",") if x in SM_ITEMS}
+
+
+SM_EID_SHOP = "5909146585727509820"
+SM_EID_TOP = "5854843712181378616"
+SM_EID_TAKE = "5445281948731724836"
+SM_EID_UP = "5463122435425448565"
+SM_EID_BALLS = "5431417150055129869"
+SM_EID_READY = "5443127283898405358"
+
+
+SM_CHECK_RE = re.compile(r"^\s*جینگو[\s\u200c]*(چک[\s\u200c\-]*این|تقویم)[\s.!]*$")
+SM_EID_CHECK = "5226597108965993909"
+SM_TEHRAN = 3.5 * 3600   # ایران دیگه ساعت تابستونی نداره
+# ایموجی هر روز (۱ تا ۱۵)
+SM_DAY_EIDS = (
+    "5382076621593270935", "5382294157391849158", "5382045792318022595", "5382142450557019635",
+    "5384130410529707519", "5382095120017414714", "5384505404124323016", "5382169805203727944",
+    "5382150095598804953", "5381947248588380513", "5384488374578995878", "5384351051589638491",
+    "5382107017076824342", "5384196364047507452", "5382123539816016385",
+)
+# جایزه‌ها: ("money", تومن) | ("balls", تعداد) | ("item", کلید تزئین)
+SM_REWARDS = (
+    ("money", 200_000), ("balls", 20), ("item", "scarf"), ("money", 500_000), ("balls", 40),
+    ("item", "beanie"), ("money", 1_000_000), ("balls", 60), ("item", "glasses"), ("money", 2_000_000),
+    ("balls", 100), ("item", "jacket"), ("money", 5_000_000), ("balls", 200), ("item", "icecrown"),
+)
+
+
+def _sm_day_emoji(i: int) -> str:
+    return _FE(SM_DAY_EIDS[i], "🎁") if SM_DAY_EIDS[i] else "🎁"
+
+
+def _sm_reward_text(reward) -> str:
+    kind, val = reward
+    if kind == "money":
+        return f"{val:,} تومن"
+    if kind == "balls":
+        return f"{val:,} گوله برفی"
+    return f"تزئین «{SM_ITEMS[val][0]}»"
+
+
+def _sm_today() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + SM_TEHRAN))
+
+
+async def _sm_checkin_view(uid: int):
+    r = await pool.fetchrow("SELECT days, last_day FROM snowman_checkin WHERE user_id=$1", uid)
+    days, last = (r["days"], r["last_day"]) if r else (0, "")
+    grid = "\n\n".join("   ".join(_sm_day_emoji(i) for i in range(a, a + 5)) for a in (0, 5, 10))
+    text = f"{_FE(SM_EID_CHECK, '📅')} چک‌این جینگو\n\n{grid}\n\n"
+    if days:
+        text += "گرفتی: " + " ".join(_sm_day_emoji(i) for i in range(days)) + "\n"
+    rows = []
+    if days >= len(SM_REWARDS):
+        text += "همه‌ی جایزه‌ها رو گرفتی 🎉"
+    elif last == _sm_today():
+        text += f"جایزه‌ی امروزت رو گرفتی. بعدی: {_sm_day_emoji(days)} {_sm_reward_text(SM_REWARDS[days])}"
+    else:
+        text += f"جایزه‌ی امروز: {_sm_day_emoji(days)} {_sm_reward_text(SM_REWARDS[days])}"
+        rows.append([btn("دریافت جایزه", "success", icon=SM_DAY_EIDS[days], callback_data=f"sm:claim:{uid}")])
+    return B(text), InlineKeyboardMarkup(rows)
+
+
+async def _sm_claim(uid: int, name: str):
+    """(پیام خطا، پیام موفقیت)"""
+    today = _sm_today()
+    async with pool.acquire() as c:
+        async with c.transaction():
+            await c.execute("INSERT INTO snowman_checkin (user_id) VALUES ($1) ON CONFLICT DO NOTHING", uid)
+            r = await c.fetchrow("SELECT days, last_day FROM snowman_checkin WHERE user_id=$1 FOR UPDATE", uid)
+            days = r["days"]
+            if days >= len(SM_REWARDS):
+                return "همه‌ی جایزه‌ها رو گرفتی.", None
+            if r["last_day"] == today:
+                return "امروز گرفتی؛ فردا بیا.", None
+            await c.execute("INSERT INTO snowmen (user_id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING", uid, name)
+            kind, val = SM_REWARDS[days]
+            note = f"گرفتی: {_sm_reward_text((kind, val))} 🎉"
+            if kind == "balls":
+                await c.execute("UPDATE snowmen SET balls=balls+$1, made=made+$1 WHERE user_id=$2", val, uid)
+            elif kind == "item":
+                owned = _sm_set(await c.fetchval("SELECT owned FROM snowmen WHERE user_id=$1 FOR UPDATE", uid))
+                if val in owned:   # از قبل داشته: نصف قیمتش پول می‌گیره
+                    kind, val = "money", SM_ITEMS[val][1] // 2
+                    note = f"این تزئین رو داشتی؛ به جاش {val:,} تومن گرفتی 🎉"
+                else:
+                    await c.execute("UPDATE snowmen SET owned=$1 WHERE user_id=$2", ",".join(sorted(owned | {val})), uid)
+            if kind == "money":
+                await c.execute("UPDATE users SET balance=balance+$1 WHERE user_id=$2", val, uid)
+            await c.execute("UPDATE snowman_checkin SET days=days+1, last_day=$1 WHERE user_id=$2", today, uid)
+    return None, note
+
+
+async def snowman_checkin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    msg, user = update.effective_message, update.effective_user
+    if not await get_user(user.id):
+        await msg.reply_text("اول ربات رو /start کن.")
+        return
+    await _sm_init()
+    text, kb = await _sm_checkin_view(user.id)
+    await msg.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+async def _sm_top_text() -> str:
+    """۱۰ آدم‌برفی با بیشترین امتیاز (تزئین‌های فعال + لایک)."""
+    rows = await pool.fetch("SELECT s.name, s.worn, s.made, (SELECT COUNT(*) FROM snowman_likes l WHERE l.owner_id=s.user_id) AS likes FROM snowmen s WHERE s.stage>=3")
+    top = sorted(((sum(SM_ITEMS[k][2] for k in _sm_set(r["worn"])) + r["likes"] + r["made"], r["name"]) for r in rows),
+                 key=lambda x: x[0], reverse=True)[:10]
+    body = "\n".join(f"{i}. {html.escape(n)}: {s} امتیاز" for i, (s, n) in enumerate(top, 1)) or "هنوز کسی آدم‌برفی نساخته."
+    return B(f"{_FE(SM_EID_TOP, '🏆')} لیدربرد آدم‌برفی\n\n{body}")
 
 
 async def _sm_view(uid: int, cat: str = ""):
@@ -44799,7 +44757,7 @@ async def _sm_view(uid: int, cat: str = ""):
     r = await pool.fetchrow("SELECT * FROM snowmen WHERE user_id=$1", uid)
     likes = await pool.fetchval("SELECT COUNT(*) FROM snowman_likes WHERE owner_id=$1", uid)
     stage, owned, worn = r["stage"], _sm_set(r["owned"]), _sm_set(r["worn"])
-    score = sum(SM_ITEMS[k][2] for k in worn) + likes
+    score = sum(SM_ITEMS[k][2] for k in worn) + likes + r["made"]
     cap = f"⛄ آدم‌برفی {html.escape(r['name'])}\n"
     rows = []
     if stage < 3:
@@ -44808,11 +44766,14 @@ async def _sm_view(uid: int, cat: str = ""):
     else:
         cap += f"\n✨ امتیاز زیبایی: {score}\n❤️ لایک: {likes}"
         lvl, iv, ready = r["lvl"], _sm_interval(r["lvl"]), _sm_pending(r)
+        passed = max(0.0, time.time() - r["last_ball"]) % iv if r["last_ball"] else 0.0
         cap += (f"\n\n❄️ لول {lvl}/{SM_MAX_LVL}: هر {_duration_fa(int(iv))} یه گوله"
-                f"\n📦 آماده‌ی برداشت: {ready:,}\n🎒 گوله‌های تو: {r['balls']:,}")
-        rows.append([btn("❄️ برداشت گوله برفی", "success", callback_data=f"sm:take:{uid}")])
+                f"\n⚙️ گوله‌ی بعدی: {_custom_bar('level', 100.0 * passed / iv, 8)} {int(100 * passed / iv)}٪ ({_duration_fa(int(iv - passed) + 1)})"
+                f"\n{_FE(SM_EID_READY, '📦')} آماده‌ی برداشت: {ready:,}"
+                f"\n{_FE(SM_EID_BALLS, '🎒')} گوله‌های تو: {r['balls']:,}")
+        rows.append([btn("برداشت گوله برفی", "success", icon=SM_EID_TAKE, callback_data=f"sm:take:{uid}")])
         if lvl < SM_MAX_LVL:
-            rows.append([btn(f"⬆️ ارتقا به لول {lvl + 1} · {fmt_toman(SM_UP_COSTS[lvl - 1])}", "primary", callback_data=f"sm:up:{uid}")])
+            rows.append([btn(f"ارتقا به لول {lvl + 1} · {fmt_toman(SM_UP_COSTS[lvl - 1])}", "primary", icon=SM_EID_UP, callback_data=f"sm:up:{uid}")])
         if cat in SM_CATS:   # داخل یه دسته: فقط تزئین‌های همون دسته
             line, rows = [], []
             for k, (title, price, _pts, group) in SM_ITEMS.items():
@@ -44830,11 +44791,19 @@ async def _sm_view(uid: int, cat: str = ""):
                     line = []
             if line:
                 rows.append(line)
-            rows.append([btn("🔙 برگشت", None, callback_data=f"sm:cat:{uid}:home")])
+            rows.append([btn("🔙 برگشت", None, callback_data=f"sm:cat:{uid}:shop")])
         else:
-            cats = [btn(t, "primary", callback_data=f"sm:cat:{uid}:{k}") for k, t in SM_CATS.items()]
-            rows += [cats[:3], cats[3:]]
-            rows.append([btn(f"❤️ لایک ({likes})", "danger", callback_data=f"sm:like:{uid}")])
+            shop = btn("فروشگاه آدم‌برفی", "primary", icon=SM_EID_SHOP, callback_data=f"sm:cat:{uid}:shop")
+            top = btn("لیدربرد آدم‌برفی", None, icon=SM_EID_TOP, callback_data=f"sm:top:{uid}")
+            like = btn(f"❤️ لایک ({likes})", "danger", callback_data=f"sm:like:{uid}")
+            if cat == "shop":   # فروشگاه: همه‌ی دسته‌های تزئین
+                cap += f"\n\n{_FE(SM_EID_SHOP, '🛍')} فروشگاه آدم‌برفی: یه دسته رو انتخاب کن."
+                cats = [btn(t, "primary", callback_data=f"sm:cat:{uid}:{k}") for k, t in SM_CATS.items()]
+                rows = [cats[:3], cats[3:], [btn("🔙 برگشت", None, callback_data=f"sm:cat:{uid}:home")]]
+            else:
+                check = btn("چک‌این", "success", icon=SM_EID_CHECK, callback_data=f"sm:check:{uid}")
+                rows.insert(1, [btn("🔄 تازه‌سازی نوار", None, callback_data=f"sm:cat:{uid}:home")])
+                rows += [[shop], [check], [top], [like]]
     photo = await asyncio.to_thread(_sm_render, stage, worn)
     return photo, B(cap), InlineKeyboardMarkup(rows)
 
@@ -44853,10 +44822,7 @@ async def snowman_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def snowman_top(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _sm_init()
-    rows = await pool.fetch("SELECT s.name, s.worn, (SELECT COUNT(*) FROM snowman_likes l WHERE l.owner_id=s.user_id) AS likes FROM snowmen s WHERE s.stage>=3")
-    top = sorted(((sum(SM_ITEMS[k][2] for k in _sm_set(r["worn"])) + r["likes"], r["name"]) for r in rows), reverse=True)[:10]
-    text = "⛄ قشنگ‌ترین آدم‌برفی‌ها\n\n" + ("\n".join(f"{i}. {html.escape(n)}: {s} امتیاز" for i, (s, n) in enumerate(top, 1)) or "هنوز کسی آدم‌برفی نساخته.")
-    await update.effective_message.reply_text(B(text), parse_mode="HTML")
+    await update.effective_message.reply_text(await _sm_top_text(), parse_mode="HTML")
 
 
 async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -44864,6 +44830,26 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     p = q.data.split(":")
     act, owner, uid = p[1], int(p[2]), q.from_user.id
     await _sm_init()
+    if act == "top":
+        await q.answer()
+        return await q.message.reply_text(await _sm_top_text(), parse_mode="HTML")
+    if act == "check":
+        if uid != owner:
+            return await q.answer("بنویس «جینگو چک‌این» تا تقویم خودت باز بشه.", show_alert=True)
+        await q.answer()
+        text, kb = await _sm_checkin_view(uid)
+        return await q.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+    if act == "claim":
+        if uid != owner:
+            return await q.answer("این تقویم مال تو نیست.", show_alert=True)
+        if not await get_user(uid):
+            return await q.answer("اول ربات رو /start کن.", show_alert=True)
+        error, note = await _sm_claim(uid, q.from_user.first_name or "")
+        await q.answer(error or note, show_alert=True)
+        if error:
+            return
+        text, kb = await _sm_checkin_view(uid)
+        return await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
     if act == "like":
         if uid == owner:
             return await q.answer("به آدم‌برفی خودت نمی‌تونی لایک بدی 🙂", show_alert=True)
@@ -44904,7 +44890,7 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if not n:
                         error = f"هنوز گوله‌ای آماده نیست؛ {_duration_fa(int(r['last_ball'] + iv - time.time()) + 1)} دیگه."
                     else:
-                        await c.execute("UPDATE snowmen SET balls=balls+$1, last_ball=$2 WHERE user_id=$3",
+                        await c.execute("UPDATE snowmen SET balls=balls+$1, made=made+$1, last_ball=$2 WHERE user_id=$3",
                                         n, r["last_ball"] + n * iv, uid)
                         note = f"{n:,} گوله برفی برداشتی ❄️"
                 elif act == "up" and r["stage"] >= 3:
@@ -44988,7 +44974,8 @@ def main():
     # ⛄ آدم‌برفی (باید قبل از هندلرهای متن باشه)
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.Regex(SM_TOP_RE), snowman_top))
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.Regex(SM_RE), snowman_cmd))
-    app.add_handler(CallbackQueryHandler(snowman_cb, pattern=r"^sm:(build|like|take|up):\d+$|^sm:(item|cat):\d+:[a-z]+$"))
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.Regex(SM_CHECK_RE), snowman_checkin))
+    app.add_handler(CallbackQueryHandler(snowman_cb, pattern=r"^sm:(build|like|take|up|top|check|claim):\d+$|^sm:(item|cat):\d+:[a-z]+$"))
     app.add_handler(CallbackQueryHandler(self_panel_cb, pattern=r"^sp:(home|bank|robbery|cars|powers|hand|casino|settings|gender|guide|guide2|transfer|special|lang|lang_en|lang_ru|lang_fa):\d+$"))
     app.add_handler(CallbackQueryHandler(special_cb, pattern=r"^spc:[vbyt]:\d+:[a-z_]+$"))
     app.add_handler(CallbackQueryHandler(hand_upgrade_cb, pattern=r"^sp:upgrade:\d+:\d+$"))
@@ -45011,7 +44998,6 @@ def main():
     app.add_handler(CallbackQueryHandler(casino_cb, pattern=r"^cz:"))
     app.add_handler(CallbackQueryHandler(sports_cb, pattern=r"^sg:"))
     app.add_handler(CallbackQueryHandler(wordfinder_cb, pattern=r"^wf:"))
-    app.add_handler(CallbackQueryHandler(equip_cb, pattern=r"^eq:"))
     app.add_handler(CallbackQueryHandler(pet_cb, pattern=r"^pt:"))
     app.add_handler(CallbackQueryHandler(exchange_cb, pattern=r"^ex:"))
     app.add_handler(CallbackQueryHandler(caravan_cb, pattern=r"^cv:"))
