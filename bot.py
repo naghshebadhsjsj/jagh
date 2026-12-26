@@ -48892,9 +48892,31 @@ def _sm_render(stage: int, worn: set) -> bytes:
     return buf.getvalue()
 
 
+SM_MAX_LVL = 15
+SM_BALL_SLOW = 8 * 60        # لول ۱: هر ۸ دقیقه یه گوله
+SM_BALL_FAST = 5 * 60        # لول ۱۵: هر ۵ دقیقه یه گوله
+# هزینه‌ی ارتقا از لول ۱→۲ تا ۱۴→۱۵ (جمعاً ۸۵۰ میلیون تومن)
+SM_UP_COSTS = [m * 1_000_000 for m in (5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90, 110, 140, 180)]
+
+
+def _sm_interval(lvl: int) -> float:
+    return SM_BALL_SLOW - (SM_BALL_SLOW - SM_BALL_FAST) * (lvl - 1) / (SM_MAX_LVL - 1)
+
+
+def _sm_pending(r) -> int:
+    if r["stage"] < 3 or not r["last_ball"]:
+        return 0
+    return max(0, int((time.time() - r["last_ball"]) // _sm_interval(r["lvl"])))
+
+
 async def _sm_init():
     await pool.execute("CREATE TABLE IF NOT EXISTS snowmen (user_id BIGINT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', stage INT NOT NULL DEFAULT 0, built_at DOUBLE PRECISION NOT NULL DEFAULT 0, owned TEXT NOT NULL DEFAULT '', worn TEXT NOT NULL DEFAULT '')")
     await pool.execute("CREATE TABLE IF NOT EXISTS snowman_likes (owner_id BIGINT NOT NULL, liker_id BIGINT NOT NULL, PRIMARY KEY(owner_id, liker_id))")
+    await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS lvl INT NOT NULL DEFAULT 1")
+    await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS balls BIGINT NOT NULL DEFAULT 0")
+    await pool.execute("ALTER TABLE snowmen ADD COLUMN IF NOT EXISTS last_ball DOUBLE PRECISION NOT NULL DEFAULT 0")
+    # آدم‌برفی‌هایی که از قبل کامل بودن از همین الان تولید رو شروع می‌کنن
+    await pool.execute("UPDATE snowmen SET last_ball=$1 WHERE stage>=3 AND last_ball=0", time.time())
 
 
 def _sm_set(text: str) -> set:
@@ -48914,6 +48936,12 @@ async def _sm_view(uid: int):
         rows.append([btn(f"❄️ ساختن {SM_STAGE_FA[stage]}", "success", callback_data=f"sm:build:{uid}")])
     else:
         cap += f"\n✨ امتیاز زیبایی: {score}\n❤️ لایک: {likes}"
+        lvl, iv, ready = r["lvl"], _sm_interval(r["lvl"]), _sm_pending(r)
+        cap += (f"\n\n❄️ لول {lvl}/{SM_MAX_LVL}: هر {_duration_fa(int(iv))} یه گوله"
+                f"\n📦 آماده‌ی برداشت: {ready:,}\n🎒 گوله‌های تو: {r['balls']:,}")
+        rows.append([btn("❄️ برداشت گوله برفی", "success", callback_data=f"sm:take:{uid}")])
+        if lvl < SM_MAX_LVL:
+            rows.append([btn(f"⬆️ ارتقا به لول {lvl + 1} · {fmt_toman(SM_UP_COSTS[lvl - 1])}", "primary", callback_data=f"sm:up:{uid}")])
         line = []
         for k, (title, price, _pts) in SM_ITEMS.items():
             if k in worn:
@@ -48985,8 +49013,31 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                               ENERGY_START, float(SM_ENERGY), uid):
                         error = "انرژیت کافی نیست."
                     else:
-                        await c.execute("UPDATE snowmen SET stage=stage+1, built_at=$1 WHERE user_id=$2", time.time(), uid)
+                        await c.execute("UPDATE snowmen SET stage=stage+1, built_at=$1, last_ball=CASE WHEN stage=2 THEN $1 ELSE last_ball END WHERE user_id=$2", time.time(), uid)
                         note = "ساخته شد ❄️"
+                elif act == "take" and r["stage"] >= 3:
+                    n, iv = _sm_pending(r), _sm_interval(r["lvl"])
+                    if not n:
+                        error = f"هنوز گوله‌ای آماده نیست؛ {_duration_fa(int(r['last_ball'] + iv - time.time()) + 1)} دیگه."
+                    else:
+                        await c.execute("UPDATE snowmen SET balls=balls+$1, last_ball=$2 WHERE user_id=$3",
+                                        n, r["last_ball"] + n * iv, uid)
+                        note = f"{n:,} گوله برفی برداشتی ❄️"
+                elif act == "up" and r["stage"] >= 3:
+                    lvl = r["lvl"]
+                    cost = SM_UP_COSTS[lvl - 1] if lvl < SM_MAX_LVL else 0
+                    if lvl >= SM_MAX_LVL:
+                        error = "آدم‌برفیت آخرین لوله."
+                    elif not await c.fetchval("UPDATE users SET balance=balance-$1 WHERE user_id=$2 AND balance>=$1 RETURNING 1", cost, uid):
+                        error = f"برای ارتقا {cost:,} تومن لازم داری."
+                    else:
+                        # گوله‌های آماده و زمان سپری‌شده بعد از ارتقا هم حفظ میشن
+                        now, n = time.time(), _sm_pending(r)
+                        rest = max(0.0, now - r["last_ball"] - n * _sm_interval(lvl))
+                        iv = _sm_interval(lvl + 1)
+                        await c.execute("UPDATE snowmen SET lvl=lvl+1, last_ball=$1 WHERE user_id=$2",
+                                        now - n * iv - min(rest, iv - 1), uid)
+                        note = f"رسید به لول {lvl + 1} ⬆️"
                 elif act == "item" and r["stage"] >= 3 and len(p) > 3 and p[3] in SM_ITEMS:
                     key = p[3]
                     title, price, _pts = SM_ITEMS[key]
@@ -49051,7 +49102,7 @@ def main():
     # ⛄ آدم‌برفی (باید قبل از هندلرهای متن باشه)
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.Regex(SM_TOP_RE), snowman_top))
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.Regex(SM_RE), snowman_cmd))
-    app.add_handler(CallbackQueryHandler(snowman_cb, pattern=r"^sm:(build|like):\d+$|^sm:item:\d+:[a-z]+$"))
+    app.add_handler(CallbackQueryHandler(snowman_cb, pattern=r"^sm:(build|like|take|up):\d+$|^sm:item:\d+:[a-z]+$"))
     app.add_handler(CallbackQueryHandler(self_panel_cb, pattern=r"^sp:(home|bank|robbery|cars|powers|hand|casino|settings|gender|guide|guide2|transfer|special|lang|lang_en|lang_ru|lang_fa):\d+$"))
     app.add_handler(CallbackQueryHandler(special_cb, pattern=r"^spc:[vbyt]:\d+:[a-z_]+$"))
     app.add_handler(CallbackQueryHandler(hand_upgrade_cb, pattern=r"^sp:upgrade:\d+:\d+$"))
