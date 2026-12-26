@@ -37299,12 +37299,12 @@ GIFTS = [
          line="شیرینی این شکلات تموم میشه، ولی طعم کاری که کردی تا ته دل می‌مونه."),
     dict(name="گل", eid="5875255995227182813", fb="🌹", price=108_000, energy=2.5, al=("گل",),
          line="گل رو که بدی، خارش با خودت؛ ولی این یکی فقط عطر داره."),
-    dict(name="قهوه", eid=None, fb="☕️", price=150_000, energy=2.75, al=("قهوه",),
-         line="قهوه‌ی تلخ و داغ، برای شبی که قراره تا صبح بیدار بمونی."),
-    dict(name="آبمیوه", eid="5201741892705861301", fb="🧃", price=180_000, energy=3, al=("آبمیوه",),
-         line="یه لیوان خنک برای دلی که از این گروه داغ کرده."),
-    dict(name="بستنی", eid="5201787741481746161", fb="🍦", price=202_000, energy=3.5, al=("بستنی",),
-         line="بستنی آب میشه ولی این حس نه؛ تا آخرین قاشق تو دلت می‌مونه."),
+    dict(name="کلاه", eid="5456489511271815462", fb="🎩", price=150_000, energy=2.75, al=("کلاه",),
+         line="این کلاه رو سرت بذار که سرمای زمستون بهت نرسه."),
+    dict(name="تدی انجل", eid="5003868243958434386", fb="🧸", price=180_000, energy=3, al=("تدی انجل", "تدی"),
+         line="یه تدی فرشته، که وقتی نیستم مراقبت باشه."),
+    dict(name="گوی برفی", eid="5220146076677324279", fb="🔮", price=202_000, energy=3.5, al=("گوی برفی", "گوی"),
+         line="یه زمستون کوچولو تو دستات؛ تکونش بده و یادم کن."),
     dict(name="ادکلن", eid="5411282253177170935", fb="🧴", price=350_000, energy=4, al=("ادکلن",),
          line="بوی این ادکلن بعد از رفتنت هم تو هوا می‌مونه؛ یه رد خطرناک."),
     dict(name="کیف", eid="5411253296507660747", fb="👜", price=470_000, energy=4.5, al=("کیف",),
@@ -44445,12 +44445,17 @@ SM_EXCL = (
 SM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "snowman")
 
 
-def _sm_img(name: str):
+@functools.lru_cache(maxsize=64)
+def _sm_load(name: str):
     for ext in ("webp", "jpg", "png"):
         path = os.path.join(SM_DIR, f"{name}.{ext}")
         if os.path.exists(path):
             return Image.open(path).convert("RGBA")
     raise FileNotFoundError(f"snowman image missing: {name}")
+
+
+def _sm_img(name: str):
+    return _sm_load(name).copy()
 
 
 def _sm_jacket(body):
@@ -44487,15 +44492,22 @@ def _sm_chain(layer, dy):
             d.ellipse((x - 5, y - 6, x + 3, y + 2), fill=(255, 214, 80, 255))
 
 
-def _sm_render(stage: int, worn: set) -> bytes:
-    """لایه‌ها: دست، بدنه، لباس، شال (سر داخل حلقه)، صورت، کلاه، وسایل."""
-    pad = 160   # جای اضافه بالای سر برای کلاه‌های بلند
-    body = _sm_img("base")
+@functools.lru_cache(maxsize=1)
+def _sm_textured():
+    body = _sm_load("base").copy()
     alpha = body.getchannel("A")
     for sigma, radius in ((60, 1.2), (50, 5)):   # بافت برف
         noise = Image.effect_noise(body.size, sigma).filter(ImageFilter.GaussianBlur(radius)).convert("RGB")
         body = Image.blend(body.convert("RGB"), ImageChops.overlay(body.convert("RGB"), noise), 0.55).convert("RGBA")
         body.putalpha(alpha)
+    return body
+
+
+def _sm_render(stage: int, worn: set) -> bytes:
+    """لایه‌ها: دست، بدنه، لباس، شال (سر داخل حلقه)، صورت، کلاه، وسایل."""
+    pad = 160   # جای اضافه بالای سر برای کلاه‌های بلند
+    body = _sm_textured().copy()
+    alpha = body.getchannel("A")
     if stage < 3:
         mask = Image.new("L", body.size, 0)
         d = ImageDraw.Draw(mask)
@@ -44517,9 +44529,12 @@ def _sm_render(stage: int, worn: set) -> bytes:
     def put(img, x, y, shadow=True):
         y += pad
         if shadow:
-            sh = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-            sh.paste((45, 65, 120, 100), (x + 5, y + 9), img.getchannel("A"))
-            canvas.alpha_composite(sh.filter(ImageFilter.GaussianBlur(7)))
+            m = 24
+            sh = Image.new("RGBA", (img.width + 2 * m, img.height + 2 * m), (0, 0, 0, 0))
+            sh.paste((45, 65, 120, 100), (m, m), img.getchannel("A"))
+            sh = sh.filter(ImageFilter.GaussianBlur(7))
+            sx, sy = x + 5 - m, y + 9 - m
+            canvas.alpha_composite(sh, (max(sx, 0), max(sy, 0)), (max(-sx, 0), max(-sy, 0)))
         canvas.alpha_composite(img, (x, y))
 
     def wear(key, cx, cy, width, shadow=True):
@@ -44612,10 +44627,18 @@ def _sm_interval(lvl: int) -> float:
     return SM_BALL_SLOW - (SM_BALL_SLOW - SM_BALL_FAST) * (lvl - 1) / (SM_MAX_LVL - 1)
 
 
+SM_CAP_MIN = 25              # سقف انبار لول ۱
+SM_CAP_MAX = 250             # سقف انبار لول ۱۵
+
+
+def _sm_cap(lvl: int) -> int:
+    return round(SM_CAP_MIN + (SM_CAP_MAX - SM_CAP_MIN) * (lvl - 1) / (SM_MAX_LVL - 1))
+
+
 def _sm_pending(r) -> int:
     if r["stage"] < 3 or not r["last_ball"]:
         return 0
-    return max(0, int((time.time() - r["last_ball"]) // _sm_interval(r["lvl"])))
+    return max(0, min(_sm_cap(r["lvl"]), int((time.time() - r["last_ball"]) // _sm_interval(r["lvl"]))))
 
 
 _SM_READY = False
@@ -44752,6 +44775,17 @@ async def _sm_top_text() -> str:
     return B(f"{_FE(SM_EID_TOP, '🏆')} لیدربرد آدم‌برفی\n\n{body}")
 
 
+_SM_FILE_IDS: dict = {}
+
+
+def _sm_remember(key, sent):
+    photos = getattr(sent, "photo", None)
+    if photos:
+        if len(_SM_FILE_IDS) > 3000:
+            _SM_FILE_IDS.clear()
+        _SM_FILE_IDS[key] = photos[-1].file_id
+
+
 async def _sm_view(uid: int, cat: str = ""):
     """(عکس، کپشن، دکمه‌ها)"""
     r = await pool.fetchrow("SELECT * FROM snowmen WHERE user_id=$1", uid)
@@ -44768,12 +44802,13 @@ async def _sm_view(uid: int, cat: str = ""):
         lvl, iv, ready = r["lvl"], _sm_interval(r["lvl"]), _sm_pending(r)
         passed = max(0.0, time.time() - r["last_ball"]) % iv if r["last_ball"] else 0.0
         cap += (f"\n\n❄️ لول {lvl}/{SM_MAX_LVL}: هر {_duration_fa(int(iv))} یه گوله"
-                f"\n⚙️ گوله‌ی بعدی: {_custom_bar('level', 100.0 * passed / iv, 8)} {int(100 * passed / iv)}٪ ({_duration_fa(int(iv - passed) + 1)})"
-                f"\n{_FE(SM_EID_READY, '📦')} آماده‌ی برداشت: {ready:,}"
+                + (f"\n⚙️ انبار پر شده: {_custom_bar('level', 100.0, 8)} برداشت کن!" if ready >= _sm_cap(lvl) else
+                   f"\n⚙️ گوله‌ی بعدی: {_custom_bar('level', 100.0 * passed / iv, 8)} {int(100 * passed / iv)}٪ ({_duration_fa(int(iv - passed) + 1)})")
+                + f"\n{_FE(SM_EID_READY, '📦')} آماده‌ی برداشت: {ready:,} از {_sm_cap(lvl):,}"
                 f"\n{_FE(SM_EID_BALLS, '🎒')} گوله‌های تو: {r['balls']:,}")
         rows.append([btn("برداشت گوله برفی", "success", icon=SM_EID_TAKE, callback_data=f"sm:take:{uid}")])
         if lvl < SM_MAX_LVL:
-            rows.append([btn(f"ارتقا به لول {lvl + 1} · {fmt_toman(SM_UP_COSTS[lvl - 1])}", "primary", icon=SM_EID_UP, callback_data=f"sm:up:{uid}")])
+            rows.append([btn(f"ارتقا · {fmt_toman(SM_UP_COSTS[lvl - 1])}", "primary", icon=SM_EID_UP, callback_data=f"sm:up:{uid}")])
         if cat in SM_CATS:   # داخل یه دسته: فقط تزئین‌های همون دسته
             line, rows = [], []
             for k, (title, price, _pts, group) in SM_ITEMS.items():
@@ -44802,10 +44837,12 @@ async def _sm_view(uid: int, cat: str = ""):
                 rows = [cats[:3], cats[3:], [btn("🔙 برگشت", None, callback_data=f"sm:cat:{uid}:home")]]
             else:
                 check = btn("چک‌این", "success", icon=SM_EID_CHECK, callback_data=f"sm:check:{uid}")
-                rows.insert(1, [btn("🔄 تازه‌سازی نوار", None, callback_data=f"sm:cat:{uid}:home")])
-                rows += [[shop], [check], [top], [like]]
-    photo = await asyncio.to_thread(_sm_render, stage, worn)
-    return photo, B(cap), InlineKeyboardMarkup(rows)
+                refresh = btn("🔄 تازه‌سازی", None, callback_data=f"sm:cat:{uid}:home")
+                actions = [b for row in rows for b in row]   # برداشت و ارتقا تو یه ردیف
+                rows = [actions, [shop, top], [check, like, refresh]]
+    key = (min(stage, 3), frozenset(worn) if stage >= 3 else frozenset())
+    photo = _SM_FILE_IDS.get(key) or await asyncio.to_thread(_sm_render, stage, worn)
+    return photo, B(cap), InlineKeyboardMarkup(rows), key
 
 
 async def snowman_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -44816,8 +44853,8 @@ async def snowman_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _sm_init()
     await pool.execute("INSERT INTO snowmen (user_id, name) VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET name=$2",
                        user.id, user.first_name or "")
-    photo, cap, kb = await _sm_view(user.id)
-    await msg.reply_photo(photo, caption=cap, parse_mode="HTML", reply_markup=kb)
+    photo, cap, kb, key = await _sm_view(user.id)
+    _sm_remember(key, await msg.reply_photo(photo, caption=cap, parse_mode="HTML", reply_markup=kb))
 
 
 async def snowman_top(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -44866,8 +44903,8 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if len(p) < 4:
                 return await q.answer()
             await q.answer()
-            photo, cap, kb = await _sm_view(owner, p[3])
-            return await q.edit_message_media(InputMediaPhoto(photo, caption=cap, parse_mode="HTML"), reply_markup=kb)
+            photo, cap, kb, key = await _sm_view(owner, p[3])
+            return _sm_remember(key, await q.edit_message_media(InputMediaPhoto(photo, caption=cap, parse_mode="HTML"), reply_markup=kb))
         async with pool.acquire() as c:
             async with c.transaction():
                 r = await c.fetchrow("SELECT * FROM snowmen WHERE user_id=$1 FOR UPDATE", uid)
@@ -44891,7 +44928,7 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         error = f"هنوز گوله‌ای آماده نیست؛ {_duration_fa(int(r['last_ball'] + iv - time.time()) + 1)} دیگه."
                     else:
                         await c.execute("UPDATE snowmen SET balls=balls+$1, made=made+$1, last_ball=$2 WHERE user_id=$3",
-                                        n, r["last_ball"] + n * iv, uid)
+                                        n, time.time() if n >= _sm_cap(r["lvl"]) else r["last_ball"] + n * iv, uid)   # انبار پر: تولید از الان دوباره شروع میشه
                         note = f"{n:,} گوله برفی برداشتی ❄️"
                 elif act == "up" and r["stage"] >= 3:
                     lvl = r["lvl"]
@@ -44935,8 +44972,8 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return await q.answer(error, show_alert=True)
     await q.answer(note)
     cat = SM_ITEMS[p[3]][3] if act == "item" else ""
-    photo, cap, kb = await _sm_view(owner, cat)
-    await q.edit_message_media(InputMediaPhoto(photo, caption=cap, parse_mode="HTML"), reply_markup=kb)
+    photo, cap, kb, key = await _sm_view(owner, cat)
+    _sm_remember(key, await q.edit_message_media(InputMediaPhoto(photo, caption=cap, parse_mode="HTML"), reply_markup=kb))
 
 
 def main():
