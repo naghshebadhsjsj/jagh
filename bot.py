@@ -2900,7 +2900,8 @@ function SocialScreen(opts){
       for(let i=0;i<24;i++){
         const opened=g.opened.includes(i),poison=done&&(g.poisons||[]).includes(i),own=g.my_cell===i;
         const can=canHide||(canGuess&&!opened&&!own);
-        const b=h('button',{class:'rp-c'+(opened?' ok':'')+(poison?' bad':'')+(own&&!done?' own':'')+(can?' hot':''),disabled:!can},poison?'☠️':opened?'🍬':own?'☠️':'▫️');
+        const b=h('button',{class:'rp-c'+(opened?' ok':'')+(poison?' bad':'')+(own&&!done?' own':'')+(can?' hot':''),disabled:!can},poison?'☠️':opened?'🍬':own?'☠️':'');
+          if(!opened&&!poison&&!(own&&!done))b.classList.add('blank');
         if(can)b.onclick=async()=>{
           if(canHide&&!await ask('سمت پشت خانه‌ی '+num(i+1)+' مخفی بشه؟'))return;
           grid.querySelectorAll('button').forEach(x=>x.disabled=true);
@@ -3103,11 +3104,12 @@ const chatCss=document.createElement('style');chatCss.textContent=`
 .rp-bar i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#a78bfa);border-radius:4px;transition:width 1s linear}.rp-bar i.low{background:linear-gradient(90deg,#f43f5e,#fb923c)}
 .rp-s{font-size:13px;line-height:1.8;margin:6px 0;text-align:center}.rp-s.win{color:#facc15;font-weight:800;font-size:14.5px}
 .rp-t{display:inline-block;min-width:46px;font-variant-numeric:tabular-nums;color:#22d3ee;font-weight:700}
-.rp-g{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:6px}
-.rp-c{aspect-ratio:1;border:1px solid #ffffff22;background:#ffffff12;border-radius:12px;font-size:20px;color:#fff;padding:0;transition:.12s}
+.rp-g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.rp-c{aspect-ratio:1;border:1px solid #ffffff22;background:#ffffff12;border-radius:12px;font-size:32px;color:#fff;padding:0;transition:.12s}
 .rp-c.hot{background:#a78bfa33;border-color:#a78bfa;animation:rphot 1.2s infinite alternate}
 @keyframes rphot{to{background:#a78bfa55}}
 .rp-c:not(:disabled):active{transform:scale(.88)}.rp-c:disabled{opacity:.9}
+.rp-c.blank{background:#fff;border:0;box-shadow:none;animation:none;opacity:1}
 .rp-c.ok{background:#16a34a40;border-color:#22c55e}.rp-c.bad{background:#e11d4866;border-color:#f43f5e;animation:rpshk .4s}.rp-c.own{border-color:#f472b6;background:#f472b633}
 @keyframes rpshk{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
 .rp-join{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;border:0;border-radius:12px;padding:8px 16px;font-size:14px;font-weight:700;color:#fff;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 4px 14px #db277755;cursor:pointer;animation:rpbeat 1.6s infinite}
@@ -26886,7 +26888,7 @@ def mines_keyboard(uid: int, game_id: str, opened: set[int], bombs: set[int], fi
             elif finished and i in bombs:
                 row.append(btn(_BLANK, "danger", icon=MINES_BOMB_EID, callback_data=f"cz:mx:{uid}:{game_id}:{i}"))
             elif finished:
-                row.append(btn("·", None, callback_data=f"cz:mx:{uid}:{game_id}:{i}"))
+                row.append(btn(_BLANK, None, icon=MINES_TILE_EID, callback_data=f"cz:mx:{uid}:{game_id}:{i}"))
             else:
                 row.append(btn(_BLANK, "primary", icon=MINES_TILE_EID, callback_data=f"cz:mx:{uid}:{game_id}:{i}"))
         rows.append(row)
@@ -26989,17 +26991,16 @@ def poison_board(game_id, st, reveal=False):
     """صفحه‌ی بازی؛ خانه‌های بازشده دیگر قابل انتخاب نیستند."""
     rows=[]
     opened=st.setdefault("opened", set())
-    for base in range(0,24,6):
+    for base in range(0,24,4):
         row=[]
-        for i in range(base,base+6):
-            icon=None
+        for i in range(base,base+4):
             if reveal and i in st.get("hidden", {}).values():
-                label="☠️"; icon=POISON_EID
+                icon=POISON_EID
             elif i in opened:
-                label="🍬"; icon=FOOD_EID
+                icon=FOOD_EID
             else:
-                label="▫️"
-            row.append(btn(label, "primary", icon=icon, callback_data=f"cz:po:{game_id}:{i}"))
+                icon=None
+            row.append(btn(_BLANK, "primary" if icon else None, icon=icon, callback_data=f"cz:po:{game_id}:{i}"))
         rows.append(row)
     return InlineKeyboardMarkup(rows)
 
