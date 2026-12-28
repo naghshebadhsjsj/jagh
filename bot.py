@@ -9666,11 +9666,41 @@ async def wallet(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await send_html(context.bot, msg.chat_id, wallet_pre_text(bal, bank), reply_parameters=rp)
 
 
+RANK_DIGIT_EIDS = ("5845994722341952716", "5845974321247297274", "5843861725618642819", "5843973811380167207",
+                   "5846158858812136854", "5846159120805141727", "5845716047683921674", "5845766741182914502",
+                   "5845685686560105154", "5845753611467889699")   # ایموجی پرمیوم رقم‌های ۰ تا ۹
+MY_RANK_EID = "5469840515895672564"
+
+
+def rank_ce(n: int) -> str:
+    """شماره‌ی رتبه با ایموجی پرمیوم؛ عددهای دو رقمی (مثل ۱۰) چپ‌به‌راست کنار هم."""
+    out = "".join(f'<tg-emoji emoji-id="{RANK_DIGIT_EIDS[int(d)]}">{d}\ufe0f\u20e3</tg-emoji>' for d in str(n))
+    return f"\u2066{out}\u2069"
+
+
+def my_rank_line(n: int) -> str:
+    return f'\n\n<tg-emoji emoji-id="{MY_RANK_EID}">📍</tg-emoji> رتبه‌ی تو: {rank_ce(n)}'
+
+
+async def _my_top_rank(kind: str, uid):
+    if not uid or uid in ADMIN_IDS and kind != "fam":
+        return None
+    if kind == "fam":
+        rows = await family_leaders(100000)
+        return next((i for i, r in enumerate(rows, 1) if r["user_id"] == uid), None)
+    col = "msg_total" if kind == "lvl" else "balance"
+    mine = await pool.fetchval(f"SELECT {col} FROM users WHERE user_id=$1", uid)
+    if not mine or mine <= 0:
+        return None
+    return await pool.fetchval(f"SELECT count(*) + 1 FROM users WHERE user_id <> ALL($3::bigint[]) AND ({col} > $1 OR ({col} = $1 AND user_id < $2))",
+                               mine, uid, list(ADMIN_IDS))
+
+
 def _top_lines(rows, col: str, unit: str, show_ids: bool = False) -> str:
     out = []
     for i, r in enumerate(rows, 1):
         name = html.escape((r["name"] or "کاربر")[:30])
-        mark = ce("top", 1, "👑") if i == 1 else f"{i}."
+        mark = rank_ce(i)
         out.append(
             f'{mark} <tg-emoji emoji-id="{TOP_NAME_EMOJI}">⭐</tg-emoji> '
             f'<a href="tg://user?id={r["user_id"]}">‏{name}‏</a> — {r[col]:,} {unit}'
@@ -9694,7 +9724,7 @@ async def _top_rows(kind: str):
     return [dict(r) for r in rows]
 
 
-async def _top_view(kind: str, ids: bool):
+async def _top_view(kind: str, ids: bool, uid: int | None = None):
     """متن و دکمه‌های لیدربرد ربات: kind = rich (پولدارها) | lvl (سطح حساب) | fam (فامیل‌سالارها)."""
     def kb_for(cur: str):
         opts = {"rich": ("پولدارها", TOP_RICH_EID), "lvl": ("بیشترین سطح‌ها", TOP_LVL_EID), "fam": ("فامیل‌سالارها", None)}
@@ -9711,13 +9741,16 @@ async def _top_view(kind: str, ids: bool):
         rows = await _top_rows("rich")
         body = _top_lines(rows, "balance", "تومن", ids) if rows else "هنوز کسی تو لیست نیست!"
         text = f'<tg-emoji emoji-id="{TOP_RICH_EID}">💰</tg-emoji> <b>۱۰ نفر از پولدارها</b>\n\n{body}'
+    my = await _my_top_rank(kind if kind in ("lvl", "fam") else "rich", uid)
+    if my:
+        text += my_rank_line(my)
     return text, kb_for(kind)
 
 
 async def top(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """/top یا «لیدربرد»: ۱۰ پولدار اول + دکمه‌ی بیشترین سطح‌ها."""
     ids = update.effective_user.id in ADMIN_IDS and update.effective_chat.type == "private"
-    text, kb = await _top_view("rich", ids)
+    text, kb = await _top_view("rich", ids, update.effective_user.id)
     rp = ReplyParameters(message_id=update.effective_message.message_id, allow_sending_without_reply=True)
     try:
         await update.effective_message.reply_text(text, parse_mode="HTML", reply_parameters=rp, reply_markup=kb)
@@ -9730,7 +9763,7 @@ async def top_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     kind = {"tp:lvl": "lvl", "tp:fam": "fam"}.get(q.data, "rich")
     ids = q.from_user.id in ADMIN_IDS and q.message.chat.type == "private"
-    text, kb = await _top_view(kind, ids)
+    text, kb = await _top_view(kind, ids, q.from_user.id)
     try:
         await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
     except Exception as e:
@@ -12318,17 +12351,17 @@ async def _ex_lb_view(uid: int, kind: str = "w"):
     rows = await pool.fetch("SELECT p.user_id, p.pnl, u.name FROM exchange_pnl p LEFT JOIN users u ON u.user_id = p.user_id "
                             "WHERE p.period=$1 AND p.trades > 0 ORDER BY p.pnl DESC LIMIT 10", per)
     lines = [f'<tg-emoji emoji-id="{EX_LB_EID}">🏆</tg-emoji> برترین معامله‌گرها · {title}', ""]
-    medals = ("🥇", "🥈", "🥉")
     for i, r in enumerate(rows):
         pnl = int(r["pnl"])
         nm = html.escape((r["name"] or "ناشناس").strip()[:18] or "ناشناس")
-        lines.append(f"{medals[i] if i < 3 else str(i + 1) + '.'} {nm} · {_ex_arrow(pnl >= 0)} {abs(pnl):,} تومن")
+        lines.append(f"{rank_ce(i + 1)} {nm} · {_ex_arrow(pnl >= 0)} {abs(pnl):,} تومن")
     if not rows:
         lines.append("هنوز کسی معامله‌ای نبسته.")
     mine = await pool.fetchval("SELECT pnl FROM exchange_pnl WHERE user_id=$1 AND period=$2 AND trades > 0", uid, per)
     if mine is not None:
         rank = await pool.fetchval("SELECT COUNT(*) + 1 FROM exchange_pnl WHERE period=$1 AND trades > 0 AND pnl > $2", per, int(mine))
-        lines += ["", f"رتبه‌ی تو: {rank} · {_ex_arrow(int(mine) >= 0)} {abs(int(mine)):,} تومن"]
+        lines += ["", f'<tg-emoji emoji-id="{MY_RANK_EID}">📍</tg-emoji> رتبه‌ی تو: {rank_ce(rank)} · '
+                  f"{_ex_arrow(int(mine) >= 0)} {abs(int(mine)):,} تومن"]
     text = B("\n".join(lines)) + "\n<blockquote>فقط سود و زیانِ معامله‌های بسته‌شده (فروش، بستن پوزیشن و لیکوئید) حساب میشه.</blockquote>"
     kb = InlineKeyboardMarkup([
         [btn(("✅ " if kind == "w" else "") + "این هفته", "primary", callback_data=f"ex:lb:{uid}:w"),
@@ -28593,15 +28626,14 @@ async def gw_top(gid: int, limit: int = 10):
         "ON c.inviter_id = e.user_id WHERE e.gid=$1 AND e.status='active' ORDER BY tickets DESC, e.joined_at LIMIT $2", gid, limit)
 
 
-async def gw_top_view(gid: int, staff: bool = False):
+async def gw_top_view(gid: int, staff: bool = False, uid: int | None = None):
     """(متن، کیبورد). پشتیبان: برای هر نفر برتر یه دکمه‌ست؛ با زدنش یوزرنیم و آیدی عددی زیرمجموعه‌هاش میاد."""
     rows = await gw_top(gid)
     if not rows:
         return "🏆 هنوز کسی ثبت‌نام نکرده.", None
-    medals = ["🥇", "🥈", "🥉"]
     lines, kb_rows = [], []
     for i, r in enumerate(rows):
-        rank = medals[i] if i < 3 else str(i + 1) + "."
+        rank = rank_ce(i + 1)
         line = f"{rank} {_ulink(r['user_id'], r['name'] or 'کاربر')} — {r['tickets']} {GW_TICKET_CE} ({r['invited']} دعوت)"
         if staff:
             line += f"\n      🆔 <code>{r['user_id']}</code>"
@@ -28610,6 +28642,10 @@ async def gw_top_view(gid: int, staff: bool = False):
         lines.append(line)
     head = "برترین‌های قرعه‌کشی (نمای پشتیبانی)" if staff else "برترین‌های قرعه‌کشی"
     text = f"{GW_WIN_CE} <b>{head}</b>\n\n" + "\n".join(lines)
+    if uid:
+        my = next((i for i, r in enumerate(await gw_top(gid, 1000000), 1) if r["user_id"] == uid), None)
+        if my:
+            text += my_rank_line(my)
     if staff:
         total = await pool.fetchval("SELECT count(*) FROM giveaway_entries WHERE gid=$1 AND status='active'", gid) or 0
         text += "\n\n👇 روی هر نفر بزن تا یوزرنیم و آیدی عددی زیرمجموعه‌هاش رو ببینی."
@@ -28796,7 +28832,7 @@ async def gw_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await upsert_user(user.id, user.full_name)
     if is_top:
         if g["top_public"] or has_perm(user.id, "giveaway"):
-            _t, _k = await gw_top_view(gid, staff=has_perm(user.id, "giveaway"))
+            _t, _k = await gw_top_view(gid, staff=has_perm(user.id, "giveaway"), uid=user.id)
             await msg.reply_text(_t, parse_mode="HTML", reply_markup=_k)
         else:
             await msg.reply_text("لیست برترین‌ها برای این قرعه‌کشی فعال نیست.")
@@ -28850,7 +28886,7 @@ async def gw_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not (g["top_public"] or has_perm(user.id, "giveaway")):
             await q.answer("لیست برترین‌ها برای این قرعه‌کشی فعال نیست.", show_alert=True); return
         await q.answer()
-        _t, _k = await gw_top_view(gid, staff=has_perm(user.id, "giveaway"))
+        _t, _k = await gw_top_view(gid, staff=has_perm(user.id, "giveaway"), uid=user.id)
         await bot.send_message(q.message.chat_id, _t, parse_mode="HTML", reply_markup=_k)
         return
     if act == "all":
@@ -40663,8 +40699,7 @@ async def _boss_caption(chat_id: int, f, state: str = "active", extra: str = "")
     b = BOSSES[f["idx"]]
     hp, hp_max = int(f["hp"]), int(f["hp_max"])
     top = await pool.fetch("SELECT name, damage FROM boss_hits WHERE chat_id=$1 ORDER BY damage DESC LIMIT 3", chat_id)
-    medals = ("🥇", "🥈", "🥉")
-    tops = "\n".join(f"{medals[i]} {html.escape(r['name'] or 'ناشناس')} — {int(r['damage']):,}" for i, r in enumerate(top)) or "هنوز کسی شلیک نکرده!"
+    tops = "\n".join(f"{rank_ce(i + 1)} {html.escape(r['name'] or 'ناشناس')} — {int(r['damage']):,}" for i, r in enumerate(top)) or "هنوز کسی شلیک نکرده!"
     pct = 100.0 * hp / max(1, hp_max)
     if state == "active":
         left = max(0, int(f["ends_at"] - time.time()))
@@ -40751,8 +40786,7 @@ async def _boss_finish_kill(bot, chat_id: int, last_uid: int):
     for uid, n in balls.items():
         await pool.execute("INSERT INTO snowmen (user_id, name, balls) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO UPDATE SET balls = snowmen.balls + $3",
                            uid, names.get(uid, ""), n)
-    medals = ("🥇", "🥈", "🥉")
-    lines = [f"{medals[i]} {html.escape(names[int(h['user_id'])])} — {int(h['damage']):,} آسیب | {MONEY_CE} {pay[int(h['user_id'])]:,} تومان | ❄️ {BOSS_TOP_BALLS[i]}" for i, h in enumerate(hits[:3])]
+    lines = [f"{rank_ce(i + 1)} {html.escape(names[int(h['user_id'])])} — {int(h['damage']):,} آسیب | {MONEY_CE} {pay[int(h['user_id'])]:,} تومان | ❄️ {BOSS_TOP_BALLS[i]}" for i, h in enumerate(hits[:3])]
     last_name = html.escape(names.get(last_uid, "ناشناس"))
     text = B(f"☠️ {BOSSES[f['idx']]['name']} نابود شد! {TROPHY_CE}\n\n" + "\n".join(lines) +
              f"\n\n🎯 ضربه‌ی آخر: {last_name} (❄️ {BOSS_LAST_BALLS} گوله)\n👥 شرکت‌کننده‌ها: {len(hits)} نفر\n{MONEY_CE} همه‌ی پاداش‌ها واریز شد!")
@@ -44303,13 +44337,14 @@ async def snowman_checkin(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await msg.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
-async def _sm_top_text() -> str:
+async def _sm_top_text(uid: int | None = None) -> str:
     """۱۰ آدم‌برفی با بیشترین امتیاز (تزئین‌های فعال + لایک)."""
-    rows = await pool.fetch("SELECT s.name, s.worn, s.made, (SELECT COUNT(*) FROM snowman_likes l WHERE l.owner_id=s.user_id) AS likes FROM snowmen s WHERE s.stage>=3")
-    top = sorted(((sum(SM_ITEMS[k][2] for k in _sm_set(r["worn"])) + r["likes"] + r["made"], r["name"]) for r in rows),
-                 key=lambda x: x[0], reverse=True)[:10]
-    body = "\n".join(f"{i}. {html.escape(n)}: {s} امتیاز" for i, (s, n) in enumerate(top, 1)) or "هنوز کسی آدم‌برفی نساخته."
-    return B(f"{_FE(SM_EID_TOP, '🏆')} لیدربرد آدم‌برفی\n\n{body}")
+    rows = await pool.fetch("SELECT s.user_id, s.name, s.worn, s.made, (SELECT COUNT(*) FROM snowman_likes l WHERE l.owner_id=s.user_id) AS likes FROM snowmen s WHERE s.stage>=3")
+    ranked = sorted(((sum(SM_ITEMS[k][2] for k in _sm_set(r["worn"])) + r["likes"] + r["made"], r["name"], r["user_id"]) for r in rows),
+                    key=lambda x: x[0], reverse=True)
+    body = "\n".join(f"{rank_ce(i)} {html.escape(n)}: {sc} امتیاز" for i, (sc, n, _u) in enumerate(ranked[:10], 1)) or "هنوز کسی آدم‌برفی نساخته."
+    my = next((i for i, x in enumerate(ranked, 1) if x[2] == uid), None)
+    return B(f"{_FE(SM_EID_TOP, '🏆')} لیدربرد آدم‌برفی\n\n{body}") + (my_rank_line(my) if my else "")
 
 
 _SM_FILE_IDS: dict = {}
@@ -44396,7 +44431,7 @@ async def snowman_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def snowman_top(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _sm_init()
-    await update.effective_message.reply_text(await _sm_top_text(), parse_mode="HTML")
+    await update.effective_message.reply_text(await _sm_top_text(update.effective_user.id), parse_mode="HTML")
 
 
 async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -44406,7 +44441,7 @@ async def snowman_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _sm_init()
     if act == "top":
         await q.answer()
-        return await q.message.reply_text(await _sm_top_text(), parse_mode="HTML")
+        return await q.message.reply_text(await _sm_top_text(q.from_user.id), parse_mode="HTML")
     if act == "check":
         if uid != owner:
             return await q.answer("بنویس «جینگو چک‌این» تا تقویم خودت باز بشه.", show_alert=True)
