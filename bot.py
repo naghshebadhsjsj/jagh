@@ -44554,6 +44554,7 @@ def main():
             await init_db(None)
             await boss_init_db()
             bridge_db.init_db()
+            await _sm_init()
             log.info("STANDBY: schema ready, waiting for migration")
             await asyncio.Event().wait()
         asyncio.run(_standby())
