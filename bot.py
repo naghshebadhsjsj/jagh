@@ -41989,7 +41989,7 @@ async def _migrate_copy(new_url: str, say) -> list:
             async with oc.transaction(isolation="repeatable_read", readonly=True):
                 old_t = {r[0] for r in await oc.fetch(tq)}
                 new_t = {r[0] for r in await nc.fetch(tq)}
-                tables = sorted(old_t & new_t)
+                tables = sorted((old_t & new_t) - BACKUP_SKIP_TABLES)
                 if not tables:
                     raise RuntimeError("تو دیتابیس جدید جدولی نیست؛ اول ربات جدید رو با STANDBY=1 روشن کن.")
                 missing = sorted(old_t - new_t)
